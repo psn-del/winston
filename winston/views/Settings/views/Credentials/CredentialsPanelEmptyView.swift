@@ -19,29 +19,21 @@ struct CredentialsPanelEmptyView: View {
         VStack(spacing: 4) {
           Text("Omg, no credentials!")
             .fontSize(24, .bold)
-          Text("Well, you got 2 options:").fontSize(16, .medium).opacity(0.75)
+          Text("Sign in with your Reddit account. No API key needed.").fontSize(16, .medium).opacity(0.75)
         }
       }
       
       VStack(spacing: 16) {
-        Button("Add a new credential", systemImage: "person.fill.badge.plus") {
-          Nav.present(.editingCredential(.init()))
+        Button("Sign in with Reddit", systemImage: "person.fill.badge.plus") {
+          Defaults[.GeneralDefSettings].onboardingState = .active
+          Nav.present(.onboarding)
         }
         .buttonStyle(.action)
         
-        Button(action: {
-          Defaults[.GeneralDefSettings].onboardingState = .active
-          Nav.present(.onboarding)
-        }, label: {
-          Label {
-            Text("Restart welcome tutorial")
-          } icon: {
-            Image(.winstonFlat)
-              .asFontSize(17)
-          }
-        })
+        Button("Use my own API key") {
+          Nav.present(.editingCredential(.init()))
+        }
         .buttonStyle(.actionOutlined)
-        .opacity(0.5)
       }
       
     }

@@ -24,6 +24,8 @@ Every push to the `production` branch replaces the single unsigned IPA asset at 
 
 The build runs in GitHub Actions and updates the `unsigned-ipa` release in place, so the link never changes. The IPA is unsigned and must be installed with AltStore, SideStore, Sideloadly, or TrollStore. It targets iOS 17 and later.
 
+Sign in with your Reddit account inside the app — no API key is needed. Reddit's sign-in page opens in an isolated browser, where you can use **Continue with Google** or your Reddit username and password. An existing API key still works from the credentials menu.
+
 ## 🛠️ How to Install
 
 At the moment, Winston hasn't made its grand appearance on the App Store. But worry not! Here's how you can get your hands on Winston:

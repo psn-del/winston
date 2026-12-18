@@ -24,8 +24,14 @@ struct CredentialsPanel: View {
     .navigationTitle("Credentials")
     .toolbar {
       ToolbarItem {
-        Button {
-          Nav.present(.editingCredential(.init()))
+        Menu {
+          Button("Sign in with Reddit", systemImage: "person.fill.badge.plus") {
+            Defaults[.GeneralDefSettings].onboardingState = .active
+            Nav.present(.onboarding)
+          }
+          Button("Use an API key", systemImage: "key.fill") {
+            Nav.present(.editingCredential(.init()))
+          }
         } label: {
           Image(systemName: "plus")
         }

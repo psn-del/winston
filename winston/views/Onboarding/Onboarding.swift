@@ -7,140 +7,328 @@
 
 import SwiftUI
 import Defaults
-
-private let starsCount = 7
-private let HANG_ANIM = Animation.spring(response: 0.3, dampingFraction: 0.5)
-private let ROT_ANIM = Animation.spring(response: 0.4, dampingFraction: 0.25)
+import WebKit
+import UIKit
 
 struct Onboarding: View {
-  @State private var currentTab = 0
-  @State var showStars = false
-  @State var hanging = true
-  @State var hidden = false
-  @State var twisted = false
-  @State var appID = ""
-  @State var appSecret = ""
-  @Environment (\.colorScheme) var colorScheme: ColorScheme
-  
-  @State var tryingToDismiss = false
-  
-  func nextStep() {
-    withAnimation(.spring()) {
-      currentTab += 1
-    }
-  }
-  
-  func prevStep() {
-    withAnimation(.spring()) {
-      currentTab -= 1
-    }
-  }
-  
+  @State private var showingSignIn = false
+  @State private var errorMessage: String?
+  @Environment(\.colorScheme) private var colorScheme
+
   var body: some View {
-    TabView(selection: $currentTab) {
-      OnboardingWelcomeWrapper(nextStep: nextStep)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(0)
-      OnboardingAPIIntro(prevStep: prevStep, nextStep: nextStep)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(1)
-      Onboarding1OpeningSettings(prevStep: prevStep, nextStep: nextStep)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(2)
-      Onboarding2CreateApp(prevStep: prevStep, nextStep: nextStep)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(3)
-      Onboarding3FillingInfo(prevStep: prevStep, nextStep: nextStep)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(4)
-      Onboarding4GettingAppID(prevStep: prevStep, nextStep: nextStep, appID: $appID)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(5)
-      Onboarding5GettingSecret(prevStep: prevStep, nextStep: nextStep, appSecret: $appSecret)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(6)
-      Onboarding6Auth(prevStep: prevStep, nextStep: nextStep, appSecret: appSecret, appID: appID)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(7)
-      Onboarding7Ending()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture())
-        .tag(8)
-    }
-    .alert(
-      "Are you sure?",
-      isPresented: $tryingToDismiss
-    ) {
-      Button(role: .destructive) {
-        Defaults[.GeneralDefSettings].onboardingState = .dismissed
-        Nav.present(nil)
-      } label: {
-        Text("Yes").fontWeight(.medium)
-      }
-    } message: {
-      Text("Do you really wanna dismiss the oboarding? You can reopen it later.")
-    }
-    .closeSheetBtn {
-      tryingToDismiss = true
-    }
-    .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
-    //    .padding(.bottom, 16)
-    .onChange(of: currentTab) { _ in withAnimation { UIApplication.shared.dismissKeyboard() } }
-    .background(
-      ZStack {
-        if showStars {
-          ZStack {
-            ForEach(Array(0...starsCount - 1), id: \.self) { number in
-              Star(number: number)
-            }
-          }
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .opacity(1)
-          //                    .drawingGroup()
+    NavigationStack {
+      Group {
+        if showingSignIn {
+          RedditWebSignInView(
+            onCancel: { showingSignIn = false },
+            onSignedIn: { credential in
+              var signedIn = credential
+              if let existing = RedditCredentialsManager.shared.credentials.first(where: {
+                $0.id != signedIn.id && $0.isWebSession && $0.userName?.lowercased() == signedIn.userName?.lowercased()
+              }) {
+                signedIn.id = existing.id
+              }
+              Defaults[.GeneralDefSettings].redditCredentialSelectedID = signedIn.id
+              signedIn.save()
+              RedditCredentialsManager.shared.updateMe(altCred: signedIn)
+              Nav.present(nil)
+            },
+            onFailure: { errorMessage = "Sign-in couldn't be completed. Check your connection and try again." }
+          )
+        } else {
+          welcome
         }
       }
-        .frame(maxWidth: .infinity, maxHeight: 200)
-        .background(
-          LinearGradient(gradient: Gradient(stops: generateGradientStops(Color.starsBGGradient)), startPoint: .top, endPoint: .bottom)
-            .frame(maxWidth: .infinity, maxHeight: colorScheme == .dark ? 175 : .infinity)
-            .opacity(colorScheme == .dark ? 0.5 : 1)
-          , alignment: .bottom
+      .background(
+        LinearGradient(
+          gradient: Gradient(stops: generateGradientStops(Color.starsBGGradient)),
+          startPoint: .top,
+          endPoint: .bottom
         )
-        .allowsHitTesting(false)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    )
-    .ignoresSafeArea(edges: .bottom)
-    .onAppear {
-      showStars = true
-      withAnimation(HANG_ANIM) {
-        hanging = false
-      }
-      withAnimation(ROT_ANIM) {
-        twisted = true
-      }
+        .frame(maxWidth: .infinity, maxHeight: colorScheme == .dark ? 220 : .infinity)
+        .ignoresSafeArea(),
+        alignment: .bottom
+      )
     }
-    .interactiveDismissDisabled(true)
+  }
+
+  private var welcome: some View {
+    VStack(spacing: 20) {
+      Spacer()
+
+      Image(.winstonNoBG)
+        .resizable()
+        .scaledToFit()
+        .frame(height: 128)
+
+      VStack(spacing: 8) {
+        Text("Winston for Reddit")
+          .fontSize(34, .bold)
+
+        Text("Sign in with your Reddit account. No API key needed — choose Continue with Google on Reddit's sign-in page if you want.")
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: 320)
+          .foregroundStyle(.secondary)
+      }
+      .multilineTextAlignment(.center)
+
+      VStack(spacing: 12) {
+        Button {
+          errorMessage = nil
+          showingSignIn = true
+        } label: {
+          Label("Sign in with Reddit", systemImage: "person.fill.badge.plus")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.action)
+        .controlSize(.large)
+
+        Button("Use my own API key instead") {
+          Defaults[.GeneralDefSettings].onboardingState = .dismissed
+          Nav.present(.editingCredential(.init()))
+        }
+        .buttonStyle(.actionOutlined)
+      }
+      .frame(maxWidth: 340)
+
+      if let errorMessage {
+        Text(errorMessage)
+          .fontSize(14, .medium)
+          .foregroundStyle(.red)
+          .multilineTextAlignment(.center)
+      }
+
+      Text("Your sign-in goes directly to Reddit. Winston has no account server and no analytics.")
+        .fontSize(13)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 300)
+
+      Spacer()
+    }
+    .padding(.horizontal, 24)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .overlay(alignment: .topTrailing) {
+      Button("Not now") {
+        Defaults[.GeneralDefSettings].onboardingState = .dismissed
+        Nav.present(nil)
+      }
+      .padding()
+      .foregroundStyle(.secondary)
+    }
   }
 }
 
+struct RedditWebSignInView: View {
+  var onCancel: () -> Void
+  var onSignedIn: (RedditCredential) -> Void
+  var onFailure: () -> Void
 
+  @State private var phase: Phase = .browsing
+  @State private var attempt = 0
+
+  private enum Phase: Equatable {
+    case browsing, finishing, failed
+  }
+
+  var body: some View {
+    RedditWebLoginWebView { cookies, userAgent in
+      await finish(cookies: cookies, userAgent: userAgent)
+    } onLoadFailed: {
+      phase = .failed
+      onFailure()
+    }
+    .id(attempt)
+    .overlay {
+      if phase != .browsing {
+        VStack(spacing: 16) {
+          switch phase {
+          case .browsing:
+            EmptyView()
+          case .finishing:
+            ProgressView()
+            Text("Signing in…").fontSize(17, .semibold)
+          case .failed:
+            Image(systemName: "exclamationmark.triangle.fill")
+              .fontSize(40)
+              .foregroundStyle(.orange)
+            Text("Couldn't sign in to Reddit")
+              .fontSize(17, .semibold)
+            Button("Try again", systemImage: "arrow.clockwise", action: startOver)
+              .buttonStyle(.action)
+          }
+        }
+        .multilineTextAlignment(.center)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+      }
+    }
+    .navigationTitle("Sign in with Reddit")
+    .navigationBarTitleDisplayMode(.inline)
+    .navigationBarBackButtonHidden(phase == .finishing)
+    .interactiveDismissDisabled(phase == .finishing)
+    .toolbar {
+      if phase != .finishing {
+        ToolbarItem(placement: .topBarLeading) {
+          Button("Cancel", action: onCancel)
+        }
+      }
+    }
+  }
+
+  private func startOver() {
+    attempt += 1
+    phase = .browsing
+  }
+
+  @MainActor
+  private func finish(cookies: String, userAgent: String) async -> Bool {
+    phase = .finishing
+    if let signedIn = await RedditWebSession.signIn(cookies: cookies, userAgent: userAgent) {
+      onSignedIn(signedIn)
+    } else {
+      phase = .failed
+      onFailure()
+    }
+    return true
+  }
+}
+
+private struct RedditWebLoginWebView: UIViewRepresentable {
+  var onSession: @MainActor (_ cookies: String, _ userAgent: String) async -> Bool
+  var onLoadFailed: @MainActor () -> Void
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator(onSession: onSession, onLoadFailed: onLoadFailed)
+  }
+
+  func makeUIView(context: Context) -> WKWebView {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .nonPersistent()
+    let webView = WKWebView(frame: .zero, configuration: configuration)
+    webView.navigationDelegate = context.coordinator
+    webView.uiDelegate = context.coordinator
+    webView.allowsBackForwardNavigationGestures = true
+    webView.load(URLRequest(url: RedditWebSession.loginURL))
+    context.coordinator.startPolling(webView)
+    return webView
+  }
+
+  func updateUIView(_: WKWebView, context _: Context) {}
+
+  static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+    coordinator.stop()
+    webView.stopLoading()
+  }
+
+  @MainActor
+  final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private let onSession: @MainActor (String, String) async -> Bool
+    private let onLoadFailed: @MainActor () -> Void
+    private var popup: WKWebView?
+    private var poll: Task<Void, Never>?
+    private var pageLoaded = false
+    private var checking = false
+    private var done = false
+    private var reportedSession: String?
+
+    init(onSession: @escaping @MainActor (String, String) async -> Bool, onLoadFailed: @escaping @MainActor () -> Void) {
+      self.onSession = onSession
+      self.onLoadFailed = onLoadFailed
+    }
+
+    func startPolling(_ webView: WKWebView) {
+      poll = Task { [weak self, weak webView] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(2))
+          guard let self, let webView, !Task.isCancelled else { return }
+          await self.checkSignedIn(webView)
+        }
+      }
+    }
+
+    func stop() {
+      done = true
+      poll?.cancel()
+      closePopup()
+    }
+
+    func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
+      guard webView !== popup else { return }
+      pageLoaded = true
+      Task { await checkSignedIn(webView) }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
+      guard webView !== popup, !pageLoaded, (error as? URLError)?.code != .cancelled else { return }
+      onLoadFailed()
+    }
+
+    private static let signInPopupHosts = ["appleid.apple.com", "accounts.google.com"]
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures _: WKWindowFeatures) -> WKWebView? {
+      guard let host = navigationAction.request.url?.host?.lowercased(), Self.signInPopupHosts.contains(host), popup == nil else {
+        webView.load(navigationAction.request)
+        return nil
+      }
+      let popup = WKWebView(frame: webView.bounds, configuration: configuration)
+      popup.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      popup.navigationDelegate = self
+      popup.uiDelegate = self
+      webView.addSubview(popup)
+      self.popup = popup
+      return popup
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+      if webView === popup {
+        closePopup()
+      }
+    }
+
+    private func closePopup() {
+      popup?.stopLoading()
+      popup?.removeFromSuperview()
+      popup = nil
+    }
+
+    private func checkSignedIn(_ webView: WKWebView) async {
+      guard pageLoaded, !checking, !done else { return }
+      checking = true
+      defer { checking = false }
+
+      let cookies = await allCookies(webView)
+      guard
+        let session = RedditWebSession.sessionCookieValue(from: cookies), session != reportedSession,
+        let header = RedditWebSession.cookieHeader(from: cookies), !done
+      else { return }
+
+      let userAgent = await userAgent(webView)
+      guard !done else { return }
+      reportedSession = session
+      if await onSession(header, userAgent) {
+        stop()
+      }
+    }
+
+    private func allCookies(_ webView: WKWebView) async -> [HTTPCookie] {
+      await withCheckedContinuation { continuation in
+        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+          continuation.resume(returning: cookies)
+        }
+      }
+    }
+
+    private func userAgent(_ webView: WKWebView) async -> String {
+      await withCheckedContinuation { continuation in
+        webView.evaluateJavaScript("navigator.userAgent") { result, _ in
+          continuation.resume(returning: result as? String ?? RedditCredential.defaultUserAgent())
+        }
+      }
+    }
+  }
+}
 
 func generateGradientStops(_ color: Color) -> [Gradient.Stop] {
   let opacities = [
@@ -151,72 +339,4 @@ func generateGradientStops(_ color: Color) -> [Gradient.Stop] {
   ]
   
   return zip(opacities, locations).map { Gradient.Stop(color: color.opacity($0.0), location: $0.1) }
-}
-
-struct Star: View {
-  var number: Int
-  var totalWidth: Double = .screenW
-  @State var duration = CGFloat.random(in: 1.25...2)
-  @State var id = UUID()
-  @State var up = false
-  @State var rotation: CGFloat = 180
-  @State var position = CGPoint(x: 0, y: 200 + 42)
-  @State var size = CGFloat.rand(10...25)
-  @State private var timer = Timer.publish(every: 1, on: .current, in: .common).autoconnect()
-  @State private var offset = CGFloat.rand(8...16) * ([-1, 1].randomElement())!
-  @Environment (\.colorScheme) var colorScheme: ColorScheme
-  
-  func move() {
-    
-      offset = CGFloat.rand(8...16)
-      up.toggle()
-      rotation = CGFloat.random(in: -20...20)
-  }
-  
-  var body: some View {
-    Image(systemName: "star.fill")
-      .resizable()
-      .scaledToFit()
-      .frame(width: size, height: size)
-    //            .foregroundColor(Color(NSColor(hex: colorScheme == .dark ? "F9EFBA" : "fafafa")))
-      .foregroundColor(Color.hex(colorScheme == .dark ? "F9EFBA" : "7B733C"))
-      .rotationEffect(Angle(degrees: rotation))
-    //            .shadow(color: Color(NSColor(hex: colorScheme == .dark ? "FFA262" : "656565")), radius: size * 0.75, y: colorScheme == .dark ? 0 : size * 0.5)
-      .shadow(color: Color.hex(colorScheme == .dark ? "FFA262" : "A9A400"), radius: size * 0.75, y: colorScheme == .dark ? 0 : size * 0.5)
-      .shadow(color: Color.hex(colorScheme == .dark ? "FFA262" : "A9A400").opacity(0.75), radius: size * 1.25, y: colorScheme == .dark ? 0 : size * 0.5)
-      .offset(y: up ? offset : 0)
-      .position(position)
-      .onReceive(timer) { _ in
-        withAnimation(.easeInOut(duration: duration)) {
-          move()
-        }
-      }
-      .onAppear {
-        timer.upstream.connect().cancel()
-        position.x = (((totalWidth - 48) / CGFloat(starsCount - 1)) * CGFloat(number)) + 24 + (CGFloat.rand(0...24) * ([-1, 1].randomElement())!)
-        DispatchQueue.main.asyncAfter(deadline: .now() + CGFloat.random(in: 0...0.75)) {
-          withAnimation(.spring(response: CGFloat.random(in: 0.5...0.7), dampingFraction: 2)) {
-            timer = Timer.publish(every: duration, on: .current, in: .common).autoconnect()
-            position.y = CGFloat.rand(50...CGFloat(200 - Int(size) - 30))
-            move()
-//            offset = CGFloat.rand(8...16)
-//            up.toggle()
-//            rotation = CGFloat.random(in: -20...20)
-          }
-        }
-      }
-      .onDisappear { timer.upstream.connect().cancel() }
-      .id(id)
-  }
-}
-
-extension CGFloat {
-  static func random(_ range1: ClosedRange<CGFloat>, _ range2: ClosedRange<CGFloat>) -> CGFloat {
-    let ranges = [range1, range2]
-    let selectedRange = ranges.randomElement()!
-    return CGFloat.random(in: selectedRange)
-  }
-  static func rand(_ range: ClosedRange<CGFloat>) -> CGFloat {
-    return CGFloat(arc4random_uniform(UInt32(range.upperBound - range.lowerBound) + 1) + UInt32(range.lowerBound))
-  }
 }
