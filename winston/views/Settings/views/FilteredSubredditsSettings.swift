@@ -112,7 +112,7 @@ struct FilteredSubredditsSettings: View {
         } header: {
           Text("Blocked Genres")
         } footer: {
-          Text("Hides subreddits and posts that mention one of these exact words or phrases in a subreddit name, subreddit description, post title, or post text. Matching ignores case.")
+          Text("Hides subreddits and posts that contain one of these exact words or phrases in a subreddit name, subreddit description, post title, or post text. Matching ignores letter case.")
         }
         .themedListSection()
       }
@@ -147,7 +147,7 @@ struct FilteredSubredditsSettings: View {
     } message: {
       Text(
         pendingFilter == .genre
-        ? "Subreddits and posts that mention this exact word or phrase in a subreddit name, description, or post text will be hidden. Matching ignores case."
+        ? "Subreddits and posts that contain this exact word or phrase in a subreddit name, description, or post text will be hidden. Matching ignores letter case."
         : "Enter a subreddit you wish to filter."
       )
     }

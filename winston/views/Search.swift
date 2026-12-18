@@ -320,7 +320,7 @@ struct KeywordScrubSheet: View {
               .foregroundStyle(.secondary)
           }
         } footer: {
-          Text("Hides every subreddit and post that mentions this exact word or phrase in a subreddit name, subreddit description, post title, or post text. Matching ignores case and only matches the whole word or whole phrase.")
+          Text("Hides every subreddit and post that contains this exact word or phrase in a subreddit name, subreddit description, post title, or post text. Matching ignores letter case.")
         }
         
         if !filteredSubredditKeywords.isEmpty {
@@ -392,7 +392,7 @@ struct KeywordFeedPromptSheet: View {
           .buttonStyle(.borderedProminent)
           .disabled(keyword.isEmpty)
         } footer: {
-          Text("Opens a feed with only the subreddits and posts that mention this exact word or phrase in a subreddit name, subreddit description, post title, or post text. Matching ignores case and only matches the whole word or whole phrase.")
+          Text("Opens a feed with only the subreddits and posts that contain this exact word or phrase in a subreddit name, subreddit description, post title, or post text. Matching ignores letter case.")
         }
       }
       .navigationTitle("Matching Feed")

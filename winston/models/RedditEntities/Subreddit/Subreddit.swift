@@ -404,7 +404,8 @@ final class SubredditBlocker {
   }
   
   nonisolated static func phrase(_ raw: String) -> String {
-    normalized(raw)
+    raw
+      .lowercased()
       .split(whereSeparator: { $0.isWhitespace })
       .joined(separator: " ")
   }
@@ -412,23 +413,7 @@ final class SubredditBlocker {
   nonisolated static func containsExactPhrase(_ text: String, phrase rawPhrase: String) -> Bool {
     let needle = phrase(rawPhrase)
     guard !needle.isEmpty else { return false }
-    let haystack = normalized(text)
-    var searchStart = haystack.startIndex
-    while searchStart < haystack.endIndex, let range = haystack.range(of: needle, range: searchStart..<haystack.endIndex) {
-      let beforeOK: Bool = {
-        guard range.lowerBound != haystack.startIndex else { return true }
-        let previous = haystack[haystack.index(before: range.lowerBound)]
-        return !previous.isLetter && !previous.isNumber
-      }()
-      let afterOK: Bool = {
-        guard range.upperBound != haystack.endIndex else { return true }
-        let next = haystack[range.upperBound]
-        return !next.isLetter && !next.isNumber
-      }()
-      if beforeOK && afterOK { return true }
-      searchStart = haystack.index(after: range.lowerBound)
-    }
-    return false
+    return text.lowercased().contains(needle)
   }
   
   nonisolated static func matchesAnyExactPhrase(_ fields: [String], _ keywords: [String]) -> Bool {
