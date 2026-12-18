@@ -51,6 +51,10 @@ struct SubredditsStack: View {
               UserView(user: user)
                 .id("\(user.id)-user-first-tab")
                 .attachViewControllerToRouter(tabID: .posts)
+            case .reddit(.keywordFeed(let keyword)):
+              KeywordMatchFeedView(keyword: keyword)
+                .id("\(keyword)-keyword-first-tab")
+                .attachViewControllerToRouter(tabID: .posts)
             default:
               EmptyView()
             }

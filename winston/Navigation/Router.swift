@@ -114,6 +114,7 @@ class Router: Hashable, Equatable, Identifiable {
         case .multiFeed(let multi): return multi.id
         case .multiInfo(let multi): return multi.id
         case .user(let user): return user.id
+        case .keywordFeed(let keyword): return "keywordFeed-\(keyword)"
         }
       }
       case post(Post)
@@ -123,6 +124,7 @@ class Router: Hashable, Equatable, Identifiable {
       case multiFeed(Multi)
       case multiInfo(Multi)
       case user(User)
+      case keywordFeed(String)
     }
     enum Setting: String, Hashable, Codable, Identifiable {
       var id: String { self.rawValue }

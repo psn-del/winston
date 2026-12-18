@@ -403,6 +403,41 @@ final class SubredditBlocker {
       .trimmingCharacters(in: .whitespacesAndNewlines)
   }
   
+  nonisolated static func phrase(_ raw: String) -> String {
+    normalized(raw)
+      .split(whereSeparator: { $0.isWhitespace })
+      .joined(separator: " ")
+  }
+  
+  nonisolated static func containsExactPhrase(_ text: String, phrase rawPhrase: String) -> Bool {
+    let needle = phrase(rawPhrase)
+    guard !needle.isEmpty else { return false }
+    let haystack = normalized(text)
+    var searchStart = haystack.startIndex
+    while searchStart < haystack.endIndex, let range = haystack.range(of: needle, range: searchStart..<haystack.endIndex) {
+      let beforeOK: Bool = {
+        guard range.lowerBound != haystack.startIndex else { return true }
+        let previous = haystack[haystack.index(before: range.lowerBound)]
+        return !previous.isLetter && !previous.isNumber
+      }()
+      let afterOK: Bool = {
+        guard range.upperBound != haystack.endIndex else { return true }
+        let next = haystack[range.upperBound]
+        return !next.isLetter && !next.isNumber
+      }()
+      if beforeOK && afterOK { return true }
+      searchStart = haystack.index(after: range.lowerBound)
+    }
+    return false
+  }
+  
+  nonisolated static func matchesAnyExactPhrase(_ fields: [String], _ keywords: [String]) -> Bool {
+    guard !keywords.isEmpty else { return false }
+    return keywords.contains { keyword in
+      fields.contains { containsExactPhrase($0, phrase: keyword) }
+    }
+  }
+  
   nonisolated static func namesMatch(_ lhs: String, _ rhs: String) -> Bool {
     normalized(canonicalName(lhs)) == normalized(canonicalName(rhs))
   }
@@ -423,7 +458,7 @@ final class SubredditBlocker {
   nonisolated static func activeKeywords() -> [String] {
     var seen = Set<String>()
     return Defaults[.filteredSubredditKeywords].compactMap { raw in
-      let keyword = normalized(raw)
+      let keyword = phrase(raw)
       guard !keyword.isEmpty, seen.insert(keyword).inserted else { return nil }
       return keyword
     }
@@ -431,8 +466,31 @@ final class SubredditBlocker {
   
   nonisolated static func isImmediatelyBlocked(_ rawName: String) -> Bool {
     if isExactlyFiltered(rawName) { return true }
-    let name = normalized(canonicalName(rawName))
-    return activeKeywords().contains { name.contains($0) }
+    let name = canonicalName(rawName)
+    return activeKeywords().contains { containsExactPhrase(name, phrase: $0) }
+  }
+  
+  private nonisolated static func matchesSubreddit(_ data: SubredditData, _ keywords: [String]) -> Bool {
+    matchesAnyExactPhrase([
+      data.display_name ?? "",
+      data.display_name_prefixed ?? "",
+      data.title ?? "",
+      data.public_description,
+      data.description ?? ""
+    ], keywords)
+  }
+  
+  private nonisolated static func matchesPost(_ data: PostData, _ keywords: [String]) -> Bool {
+    matchesAnyExactPhrase([
+      data.subreddit,
+      data.subreddit_name_prefixed,
+      data.title,
+      data.selftext ?? ""
+    ], keywords)
+  }
+  
+  private static func matches(_ metadata: Metadata, _ keywords: [String]) -> Bool {
+    matchesAnyExactPhrase([metadata.searchableText], keywords)
   }
   
   func filter(_ entities: [RedditEntityType]) async -> [RedditEntityType] {
@@ -441,22 +499,37 @@ final class SubredditBlocker {
     staged.reserveCapacity(entities.count)
     
     for entity in entities {
-      guard case .post(let post) = entity, let data = post.data else {
+      switch entity {
+      case .post(let post):
+        guard let data = post.data else {
+          staged.append((entity, nil))
+          continue
+        }
+        let subName = data.subreddit
+        if Self.isExactlyFiltered(subName) { continue }
+        if Self.matchesPost(data, keywords) { continue }
+        if keywords.isEmpty {
+          staged.append((entity, nil))
+        } else {
+          let canonical = Self.canonicalName(subName)
+          staged.append((entity, Self.isValidSubredditName(canonical) ? canonical : nil))
+        }
+      case .subreddit(let sub):
+        guard let data = sub.data else {
+          staged.append((entity, nil))
+          continue
+        }
+        let subName = data.display_name ?? sub.id
+        if Self.isExactlyFiltered(subName) { continue }
+        if Self.matchesSubreddit(data, keywords) { continue }
+        if keywords.isEmpty {
+          staged.append((entity, nil))
+        } else {
+          let canonical = Self.canonicalName(subName)
+          staged.append((entity, Self.isValidSubredditName(canonical) ? canonical : nil))
+        }
+      default:
         staged.append((entity, nil))
-        continue
-      }
-      
-      let subName = data.subreddit
-      if Self.isExactlyFiltered(subName) { continue }
-      
-      let nameText = Self.normalized("\(subName)\n\(data.subreddit_name_prefixed)")
-      if keywords.contains(where: { nameText.contains($0) }) { continue }
-      
-      if keywords.isEmpty {
-        staged.append((entity, nil))
-      } else {
-        let canonical = Self.canonicalName(subName)
-        staged.append((entity, Self.isValidSubredditName(canonical) ? canonical : nil))
       }
     }
     
@@ -472,9 +545,111 @@ final class SubredditBlocker {
     }
   }
   
-  private static func matches(_ metadata: Metadata, _ keywords: [String]) -> Bool {
-    let text = normalized(metadata.searchableText)
-    return keywords.contains { text.contains($0) }
+  func matching(_ entities: [RedditEntityType], keyword rawKeyword: String) async -> [RedditEntityType] {
+    let keyword = Self.phrase(rawKeyword)
+    guard !keyword.isEmpty else { return [] }
+    let keywords = [keyword]
+    var matched: [RedditEntityType] = []
+    var needsMetadata: [(entity: RedditEntityType, subName: String)] = []
+    
+    for entity in entities {
+      switch entity {
+      case .post(let post):
+        guard let data = post.data else { continue }
+        if Self.matchesPost(data, keywords) {
+          matched.append(entity)
+        } else {
+          let canonical = Self.canonicalName(data.subreddit)
+          if Self.isValidSubredditName(canonical) {
+            needsMetadata.append((entity, canonical))
+          }
+        }
+      case .subreddit(let sub):
+        guard let data = sub.data else { continue }
+        let subName = data.display_name ?? sub.id
+        if Self.matchesSubreddit(data, keywords) {
+          matched.append(entity)
+        } else {
+          let canonical = Self.canonicalName(subName)
+          if Self.isValidSubredditName(canonical) {
+            needsMetadata.append((entity, canonical))
+          }
+        }
+      default:
+        break
+      }
+    }
+    
+    let names = Set(needsMetadata.map { $0.subName })
+    let metadata = await subredditMetadata(for: names)
+    
+    for item in needsMetadata {
+      if let metadata = metadata[item.subName], Self.matches(metadata, keywords) {
+        matched.append(item.entity)
+      }
+    }
+    return matched
+  }
+  
+  func matchingSubreddits(for rawKeyword: String) async -> [Subreddit] {
+    let keyword = Self.phrase(rawKeyword)
+    guard !keyword.isEmpty else { return [] }
+    
+    var names = Set<String>()
+    let canonical = Self.canonicalName(rawKeyword)
+    if Self.isValidSubredditName(canonical) {
+      names.insert(canonical)
+    }
+    if let found = await RedditAPI.shared.searchSubreddits(keyword) {
+      for data in found {
+        if let name = data.display_name, Self.isValidSubredditName(name) {
+          names.insert(name)
+        }
+      }
+    }
+    guard !names.isEmpty else { return [] }
+    
+    let nameList = Array(names)
+    var matched: [Subreddit] = []
+    for batchStart in stride(from: 0, to: nameList.count, by: maximumConcurrentLookups) {
+      let batch = Array(nameList[batchStart..<min(batchStart + maximumConcurrentLookups, nameList.count)])
+      await withTaskGroup(of: (String, SubredditData?).self) { group in
+        for name in batch {
+          group.addTask {
+            (name, (await RedditAPI.shared.fetchSub(name))?.data)
+          }
+        }
+        for await (name, data) in group {
+          guard let data = data else { continue }
+          let displayName = data.display_name ?? name
+          guard Self.isValidSubredditName(Self.canonicalName(displayName)) else { continue }
+          if Self.matchesSubreddit(data, [keyword]) {
+            matched.append(Subreddit(data: data))
+          }
+        }
+      }
+    }
+    return matched.sorted { lhs, rhs in
+      (lhs.data?.display_name ?? lhs.id).lowercased() < (rhs.data?.display_name ?? rhs.id).lowercased()
+    }
+  }
+  
+  func matchingPosts(keyword rawKeyword: String, after: String? = nil, sortOption: SubListingSortOption = .new, contentWidth: CGFloat = .screenW) async -> ([RedditEntityType]?, String?)? {
+    let keyword = Self.phrase(rawKeyword)
+    guard !keyword.isEmpty else { return nil }
+    let limit = Defaults[.SubredditFeedDefSettings].chunkLoadSize
+    let advanced = RedditAPI.AdvancedPostsSearch(after: after, subreddit: "", flairs: nil, searchQuery: keyword, restrictSr: "false", sortOption: sortOption, limit: limit)
+    guard let response = await RedditAPI.shared.searchInSubreddit(nil, advanced), let children = response.0 else { return nil }
+    let datas = children.compactMap { child -> PostData? in
+      if case .first(let postData) = child.data {
+        return postData
+      }
+      return nil
+    }
+    let posts = Post.initMultiple(datas: datas, sub: nil, contentWidth: contentWidth)
+    let entities: [RedditEntityType] = posts.map { .post($0) }
+    let matched = await matching(entities, keyword: keyword)
+    return (matched, response.1)
   }
   
   private func subredditMetadata(for rawNames: Set<String>) async -> [String: Metadata] {

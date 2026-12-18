@@ -48,6 +48,8 @@ extension View {
             EmptyView()
           case .user(let user):
             UserView(user: user)
+          case .keywordFeed(let keyword):
+            KeywordMatchFeedView(keyword: keyword)
           }
         case .setting(let settingsDest):
           switch settingsDest {

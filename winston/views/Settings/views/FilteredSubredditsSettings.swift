@@ -59,9 +59,10 @@ struct FilteredSubredditsSettings: View {
         }
       }
     case .genre:
-      if !filteredSubredditKeywords.contains(where: { SubredditBlocker.normalized($0) == SubredditBlocker.normalized(value) }) {
+      let keyword = SubredditBlocker.phrase(value)
+      if !keyword.isEmpty, !filteredSubredditKeywords.contains(where: { SubredditBlocker.phrase($0) == keyword }) {
         withAnimation {
-          filteredSubredditKeywords.append(value)
+          filteredSubredditKeywords.append(keyword)
         }
       }
     }
@@ -111,7 +112,7 @@ struct FilteredSubredditsSettings: View {
         } header: {
           Text("Blocked Genres")
         } footer: {
-          Text("Hides posts from any subreddit whose name, title, or description contains one of these keywords. Matching is case-insensitive.")
+          Text("Hides subreddits and posts that mention one of these exact words or phrases in a subreddit name, subreddit description, post title, or post text. Matching ignores case.")
         }
         .themedListSection()
       }
@@ -146,7 +147,7 @@ struct FilteredSubredditsSettings: View {
     } message: {
       Text(
         pendingFilter == .genre
-        ? "Posts from subreddits whose name, title, or description contains this keyword will be hidden."
+        ? "Subreddits and posts that mention this exact word or phrase in a subreddit name, description, or post text will be hidden. Matching ignores case."
         : "Enter a subreddit you wish to filter."
       )
     }

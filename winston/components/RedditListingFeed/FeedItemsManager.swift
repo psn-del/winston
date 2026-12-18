@@ -32,10 +32,12 @@ class FeedItemsManager<S> {
     var chunkSize: Int
     private var onScreenEntities: [(entity: RedditEntityType, index: Int)] = []
     private var fetchFn: ItemsFetchFn
+    private let bypassBlockingFilter: Bool
     private let prefetchRange = 2
     
-    init(sorting: S?, fetchFn: @escaping ItemsFetchFn) {
+    init(sorting: S?, bypassBlockingFilter: Bool = false, fetchFn: @escaping ItemsFetchFn) {
         self.sorting = sorting
+        self.bypassBlockingFilter = bypassBlockingFilter
         self.fetchFn = fetchFn
         self.chunkSize = Defaults[.SubredditFeedDefSettings].chunkLoadSize
     }
@@ -62,7 +64,7 @@ class FeedItemsManager<S> {
             }
             
             fetchedPageCount += 1
-            let filteredEntities = await SubredditBlocker.shared.filter(fetchedEntities)
+            let filteredEntities = bypassBlockingFilter ? fetchedEntities : await SubredditBlocker.shared.filter(fetchedEntities)
             visibleEntities.append(contentsOf: filteredEntities)
             lastAfter = after
             

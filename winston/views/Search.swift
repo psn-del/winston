@@ -74,12 +74,19 @@ struct Search: View {
       resultsSubs.removeAll()
       Task(priority: .background) {
         if let subs = await RedditAPI.shared.searchSubreddits(searchQuery.value)?.map({ Subreddit(data: $0) }) {
+          let filtered = await SubredditBlocker.shared.filter(subs.map { .subreddit($0) })
+          let visibleSubs = filtered.compactMap { entity -> Subreddit? in
+            if case .subreddit(let sub) = entity {
+              return sub
+            }
+            return nil
+          }
           await MainActor.run {
             withAnimation {
-              resultsSubs = subs
+              resultsSubs = visibleSubs
               loading = false
               
-              hideSpinner = resultsSubs.isEmpty
+              hideSpinner = visibleSubs.isEmpty
             }
           }
         }
@@ -197,5 +204,300 @@ struct Search: View {
       }
     }
 //    .swipeAnywhere()
+  }
+}
+
+
+enum KeywordPopupSheet: String, Identifiable {
+  case scrub
+  case feed
+  
+  var id: String { rawValue }
+}
+
+struct KeywordPopupsMenu: View {
+  @Binding var activeSheet: KeywordPopupSheet?
+  
+  var body: some View {
+    Menu {
+      Button("Scrub a word or phrase", systemImage: "eye.slash") {
+        activeSheet = .scrub
+      }
+      Button("Feed for a word or phrase", systemImage: "text.magnifyingglass") {
+        activeSheet = .feed
+      }
+    } label: {
+      Image(systemName: "text.magnifyingglass")
+        .foregroundColor(Color.accentColor)
+        .fontSize(17, .bold)
+    }
+  }
+}
+
+struct KeywordPopupsModifier: ViewModifier {
+  @State private var activeSheet: KeywordPopupSheet?
+  
+  func body(content: Content) -> some View {
+    content
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          KeywordPopupsMenu(activeSheet: $activeSheet)
+        }
+      }
+      .sheet(item: $activeSheet) { sheet in
+        switch sheet {
+        case .scrub:
+          KeywordScrubSheet()
+        case .feed:
+          KeywordFeedPromptSheet()
+        }
+      }
+  }
+}
+
+extension View {
+  func keywordPopups() -> some View {
+    modifier(KeywordPopupsModifier())
+  }
+}
+
+struct KeywordScrubSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  @Default(.filteredSubredditKeywords) private var filteredSubredditKeywords
+  @State private var phrase = ""
+  @FocusState private var focused: Bool
+  
+  private var keyword: String {
+    SubredditBlocker.phrase(phrase)
+  }
+  
+  private var alreadyScrubbed: Bool {
+    !keyword.isEmpty && SubredditBlocker.activeKeywords().contains(keyword)
+  }
+  
+  private func addKeyword() {
+    let value = keyword
+    guard !value.isEmpty else { return }
+    guard !SubredditBlocker.activeKeywords().contains(value) else {
+      phrase = ""
+      return
+    }
+    var updated = filteredSubredditKeywords
+    updated.append(value)
+    filteredSubredditKeywords = updated
+    phrase = ""
+  }
+  
+  private func removeKeyword(_ value: String) {
+    let target = SubredditBlocker.phrase(value)
+    var updated = filteredSubredditKeywords
+    updated.removeAll { SubredditBlocker.phrase($0) == target }
+    filteredSubredditKeywords = updated
+  }
+  
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          HStack(spacing: 10) {
+            TextField("Word or phrase", text: $phrase)
+              .textInputAutocapitalization(.never)
+              .autocorrectionDisabled(true)
+              .submitLabel(.done)
+              .focused($focused)
+              .onSubmit(addKeyword)
+            
+            Button("Scrub") {
+              addKeyword()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(keyword.isEmpty || alreadyScrubbed)
+          }
+          
+          if alreadyScrubbed {
+            Text("Already scrubbed")
+              .font(.footnote)
+              .foregroundStyle(.secondary)
+          }
+        } footer: {
+          Text("Hides every subreddit and post that mentions this exact word or phrase in a subreddit name, subreddit description, post title, or post text. Matching ignores case and only matches the whole word or whole phrase.")
+        }
+        
+        if !filteredSubredditKeywords.isEmpty {
+          Section("Scrubbed") {
+            ForEach(Array(filteredSubredditKeywords.enumerated()), id: \.offset) { _, value in
+              Text(value)
+                .swipeActions {
+                  Button(role: .destructive) {
+                    removeKeyword(value)
+                  } label: {
+                    Label("Unscrub", systemImage: "trash")
+                  }
+                }
+                .contextMenu {
+                  Button("Unscrub", systemImage: "trash", role: .destructive) {
+                    removeKeyword(value)
+                  }
+                }
+            }
+          }
+        }
+      }
+      .navigationTitle("Scrub Keyword")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Close") { dismiss() }
+        }
+      }
+      .onAppear {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+          focused = true
+        }
+      }
+    }
+  }
+}
+
+struct KeywordFeedPromptSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  @State private var phrase = ""
+  @FocusState private var focused: Bool
+  
+  private var keyword: String {
+    SubredditBlocker.phrase(phrase)
+  }
+  
+  private func openFeed() {
+    let value = keyword
+    guard !value.isEmpty else { return }
+    dismiss()
+    Nav.to(.reddit(.keywordFeed(value)))
+  }
+  
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          TextField("Word or phrase", text: $phrase)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled(true)
+            .submitLabel(.search)
+            .focused($focused)
+            .onSubmit(openFeed)
+          
+          Button("Show matching feed") {
+            openFeed()
+          }
+          .buttonStyle(.borderedProminent)
+          .disabled(keyword.isEmpty)
+        } footer: {
+          Text("Opens a feed with only the subreddits and posts that mention this exact word or phrase in a subreddit name, subreddit description, post title, or post text. Matching ignores case and only matches the whole word or whole phrase.")
+        }
+      }
+      .navigationTitle("Matching Feed")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Close") { dismiss() }
+        }
+      }
+      .onAppear {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+          focused = true
+        }
+      }
+    }
+  }
+}
+
+struct KeywordMatchFeedView: View {
+  let keyword: String
+  
+  @Environment(\.useTheme) private var selectedTheme
+  @Environment(\.contentWidth) private var contentWidth
+  
+  private var normalizedKeyword: String {
+    SubredditBlocker.phrase(keyword)
+  }
+  
+  private func caller(_ lastElementId: String?, _ sorting: SubListingSortOption?, _ searchQuery: String?, _ flair: String?) async -> ([RedditEntityType]?, String?)? {
+    await SubredditBlocker.shared.matchingPosts(keyword: normalizedKeyword, after: lastElementId, sortOption: sorting ?? .new, contentWidth: contentWidth)
+  }
+  
+  var body: some View {
+    RedditListingFeed(
+      feedId: "keywordFeed-\(normalizedKeyword)",
+      showSubInPosts: true,
+      title: "Matches for “\(normalizedKeyword)”",
+      theme: selectedTheme.postLinks.bg,
+      fetch: caller,
+      header: {
+        KeywordMatchSubsHeader(keyword: normalizedKeyword)
+      },
+      initialSorting: .new,
+      disableSearch: true,
+      bypassBlockingFilter: true
+    )
+  }
+}
+
+struct KeywordMatchSubsHeader: View {
+  let keyword: String
+  @State private var subreddits: [Subreddit] = []
+  
+  var body: some View {
+    Group {
+      if !subreddits.isEmpty {
+        VStack(alignment: .leading, spacing: 10) {
+          Text("Subreddits")
+            .font(.headline)
+            .padding(.horizontal, 16)
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+              ForEach(subreddits) { sub in
+                KeywordMatchSubChip(sub: sub)
+              }
+            }
+            .padding(.horizontal, 16)
+          }
+        }
+        .padding(.vertical, 8)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+      }
+    }
+    .task(id: keyword) {
+      let found = await SubredditBlocker.shared.matchingSubreddits(for: keyword)
+      if Task.isCancelled { return }
+      await MainActor.run {
+        withAnimation {
+          subreddits = found
+        }
+      }
+    }
+  }
+}
+
+struct KeywordMatchSubChip: View {
+  let sub: Subreddit
+  
+  var body: some View {
+    if let data = sub.data {
+      HStack(spacing: 8) {
+        SubredditIcon(subredditIconKit: data.subredditIconKit, size: 32)
+        Text("r/\(data.display_name ?? sub.id)")
+          .font(.subheadline.weight(.semibold))
+          .lineLimit(1)
+      }
+      .padding(.vertical, 8)
+      .padding(.horizontal, 12)
+      .background(Capsule(style: .continuous).fill(Color.secondary.opacity(0.15)))
+      .contentShape(Capsule())
+      .onTapGesture {
+        Nav.to(.reddit(.subFeed(sub)))
+      }
+    }
   }
 }

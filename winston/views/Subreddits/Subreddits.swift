@@ -195,6 +195,7 @@ struct Subreddits: View, Equatable {
           EditButton()
         }
       }
+      .keywordPopups()
       .overlay(
         AlphabetJumper(letters: sections.keys.sorted(), proxy: proxy)
         , alignment: .trailing
