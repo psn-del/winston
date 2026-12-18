@@ -21,6 +21,7 @@ jobs:
       - name: Build unsigned device app
         run: |
           set -euo pipefail
+          mkdir -p build
           xcodebuild \
             -project winston.xcodeproj \
             -scheme winston \
@@ -31,7 +32,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee build/xcodebuild.log
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          grep -n -E "error:|fatal error:|BUILD FAILED|The following build commands failed" build/xcodebuild.log | tail -100 || true
 
       - name: Package IPA
         run: |
