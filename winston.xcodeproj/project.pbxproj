@@ -2612,7 +2612,6 @@
 			);
 			name = winston;
 			packageProductDependencies = (
-				EC593AFF2A47AFC1002D6454 /* Defaults */,
 				EC593B082A47B42D002D6454 /* KeychainAccess */,
 				EC593B0B2A47B801002D6454 /* Alamofire */,
 				EC08543C2A4CFE1C00E88389 /* SwiftUIIntrospect */,
@@ -2641,6 +2640,7 @@
 				ECB0D46D2B5ED1DE00F90B9B /* SwiftyUI */,
 				EC7BFE492BB46B3E00E375C1 /* CloudStorage */,
 				ACD31C9E9955AF73A1687D07 /* Pow */,
+				0A654C5F0FF1548CBF9C7566 /* Defaults */,
 			);
 			productName = winston;
 			productReference = EC593AD42A4673B2002D6454 /* winston.app */;
@@ -2663,6 +2663,7 @@
 			packageProductDependencies = (
 				ECAA35522AFE550900C0C232 /* SwiftUIIntrospect */,
 				B3527ABD78E5E861D3F7F5C7 /* Pow */,
+				2AF6432EAE25077B3AAC1C82 /* Defaults */,
 			);
 			productName = "winston-everywhere";
 			productReference = ECAA8B652A75261000D9D636 /* winston-everywhere.appex */;
@@ -2699,7 +2700,6 @@
 			);
 			mainGroup = EC593ACB2A4673B2002D6454;
 			packageReferences = (
-				EC593AFE2A47AFC1002D6454 /* XCRemoteSwiftPackageReference "Defaults" */,
 				EC593B072A47B42D002D6454 /* XCRemoteSwiftPackageReference "KeychainAccess" */,
 				EC593B0A2A47B801002D6454 /* XCRemoteSwiftPackageReference "Alamofire" */,
 				EC08543B2A4CFE1C00E88389 /* XCRemoteSwiftPackageReference "swiftui-introspect" */,
@@ -2725,6 +2725,7 @@
 				ECB0D46C2B5ED1DE00F90B9B /* XCRemoteSwiftPackageReference "SwiftyUI" */,
 				EC7BFE482BB46B3E00E375C1 /* XCRemoteSwiftPackageReference "CloudStorage" */,
 				AB11146513ABBA0CBFEC0DFC /* XCRemoteSwiftPackageReference "Pow" */,
+				312C9B302A59968216D33B35 /* XCRemoteSwiftPackageReference "Defaults" */,
 			);
 			productRefGroup = EC593AD52A4673B2002D6454 /* Products */;
 			projectDirPath = "";
@@ -3678,6 +3679,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		312C9B302A59968216D33B35 /* XCRemoteSwiftPackageReference "Defaults" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sindresorhus/Defaults";
+			requirement = {
+				kind = exactVersion;
+				version = 8.2.0;
+			};
+		};
 		6514FFEA2AFD01520051D264 /* XCRemoteSwiftPackageReference "WhatsNewKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/SvenTiigi/WhatsNewKit.git";
@@ -3756,14 +3765,6 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 0.6.4;
-			};
-		};
-		EC593AFE2A47AFC1002D6454 /* XCRemoteSwiftPackageReference "Defaults" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/sindresorhus/Defaults";
-			requirement = {
-				branch = main;
-				kind = branch;
 			};
 		};
 		EC593B072A47B42D002D6454 /* XCRemoteSwiftPackageReference "KeychainAccess" */ = {
@@ -3889,6 +3890,16 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		0A654C5F0FF1548CBF9C7566 /* Defaults */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 312C9B302A59968216D33B35 /* XCRemoteSwiftPackageReference "Defaults" */;
+			productName = Defaults;
+		};
+		2AF6432EAE25077B3AAC1C82 /* Defaults */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 312C9B302A59968216D33B35 /* XCRemoteSwiftPackageReference "Defaults" */;
+			productName = Defaults;
+		};
 		6514FFEB2AFD01520051D264 /* WhatsNewKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 6514FFEA2AFD01520051D264 /* XCRemoteSwiftPackageReference "WhatsNewKit" */;
@@ -3946,7 +3957,6 @@
 		};
 		EC593AFF2A47AFC1002D6454 /* Defaults */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = EC593AFE2A47AFC1002D6454 /* XCRemoteSwiftPackageReference "Defaults" */;
 			productName = Defaults;
 		};
 		EC593B082A47B42D002D6454 /* KeychainAccess */ = {
