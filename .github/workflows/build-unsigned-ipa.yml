@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: unsigned-ipa-release
+  cancel-in-progress: false
+
 jobs:
   build-ipa:
     runs-on: macos-15
@@ -51,13 +55,23 @@ jobs:
           zip -qry Winston-unsigned.ipa Payload
           ls -lh Winston-unsigned.ipa
 
-      - name: Publish GitHub release
+      - name: Publish unsigned IPA
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="unsigned-ipa-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" build/ipa/Winston-unsigned.ipa \
-            --title "Winston unsigned IPA (${GITHUB_RUN_NUMBER})" \
-            --notes "Unsigned iOS build of ${GITHUB_SHA}. Built from the production branch on GitHub Actions." \
-            --latest
+          TAG="unsigned-ipa"
+          ASSET="build/ipa/Winston-unsigned.ipa"
+          NOTES="Latest unsigned iOS build of ${GITHUB_SHA}. Built from the production branch on GitHub Actions."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+            gh release edit "$TAG" \
+              --title "Winston unsigned IPA (latest)" \
+              --notes "$NOTES" \
+              --latest
+          else
+            gh release create "$TAG" "$ASSET" \
+              --title "Winston unsigned IPA (latest)" \
+              --notes "$NOTES" \
+              --latest
+          fi

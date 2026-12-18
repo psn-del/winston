@@ -16,6 +16,14 @@ Step into Winston's embracing world! Winston is an elegant, open-source, native 
 <a href="https://www.shorturl.at/dAL15"><img src="https://i.imgur.com/46qhEAv.png" width="200"></a>
 
 
+## 📦 Unsigned IPA — default delivery
+
+Every push to the `production` branch replaces the single unsigned IPA asset at a permanent URL:
+
+**[Download the latest unsigned IPA](https://github.com/psn-del/winston/releases/download/unsigned-ipa/Winston-unsigned.ipa)**
+
+The build runs in GitHub Actions and updates the `unsigned-ipa` release in place, so the link never changes. The IPA is unsigned and must be installed with AltStore, SideStore, Sideloadly, or TrollStore. It targets iOS 17 and later.
+
 ## 🛠️ How to Install
 
 At the moment, Winston hasn't made its grand appearance on the App Store. But worry not! Here's how you can get your hands on Winston:
