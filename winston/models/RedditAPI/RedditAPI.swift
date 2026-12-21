@@ -205,7 +205,7 @@ class RedditAPI {
         webSessionAuth: WebSessionAuth = .bearer
     ) async -> Result<D, AFError> {
         await executeWithRouteFallback(url: url, method: method, authenticated: authenticated, altCredential: altCredential, saveToken: saveToken, defaultAuth: webSessionAuth) { resolvedURL, headers in
-            let req = AF.request(resolvedURL, method: method, parameters: params, encoder: URLEncodedFormParameterEncoder(destination: paramsLocation), headers: headers, requestModifier: reqModifier).validate()
+            let req = AF.request(resolvedURL, method: method, parameters: params, encoder: URLEncodedFormParameterEncoder(destination: paramsLocation), headers: headers, requestModifier: self.reqModifier).validate()
             let response = await req.serializingDecodable(decodable).response
             return (response.result, response.response, response.data)
         }
@@ -222,7 +222,7 @@ class RedditAPI {
         webSessionAuth: WebSessionAuth = .bearer
     ) async -> Result<D, AFError> {
         await executeWithRouteFallback(url: url, method: method, authenticated: authenticated, altCredential: altCredential, saveToken: saveToken, defaultAuth: webSessionAuth) { resolvedURL, headers in
-            let req = AF.request(resolvedURL, method: method, parameters: ["raw_json": 1], headers: headers, requestModifier: reqModifier).validate()
+            let req = AF.request(resolvedURL, method: method, parameters: ["raw_json": 1], headers: headers, requestModifier: self.reqModifier).validate()
             let response = await req.serializingDecodable(decodable).response
             return (response.result, response.response, response.data)
         }
@@ -240,7 +240,7 @@ class RedditAPI {
         webSessionAuth: WebSessionAuth = .bearer
     ) async -> Result<String, AFError> {
         await executeWithRouteFallback(url: url, method: method, authenticated: authenticated, altCredential: altCredential, saveToken: saveToken, defaultAuth: webSessionAuth) { resolvedURL, headers in
-            let req = AF.request(resolvedURL, method: method, parameters: params, encoder: URLEncodedFormParameterEncoder(destination: paramsLocation), headers: headers, requestModifier: reqModifier).validate()
+            let req = AF.request(resolvedURL, method: method, parameters: params, encoder: URLEncodedFormParameterEncoder(destination: paramsLocation), headers: headers, requestModifier: self.reqModifier).validate()
             let response = await req.serializingString().response
             return (response.result, response.response, response.data)
         }
@@ -257,7 +257,7 @@ class RedditAPI {
         webSessionAuth: WebSessionAuth = .bearer
     ) async -> Result<String, AFError> {
         await executeWithRouteFallback(url: url, method: method, authenticated: authenticated, altCredential: altCredential, saveToken: saveToken, defaultAuth: webSessionAuth) { resolvedURL, headers in
-            let req = AF.request(resolvedURL, method: method, parameters: ["raw_json": 1], headers: headers, requestModifier: reqModifier).validate()
+            let req = AF.request(resolvedURL, method: method, parameters: ["raw_json": 1], headers: headers, requestModifier: self.reqModifier).validate()
             let response = await req.serializingString().response
             return (response.result, response.response, response.data)
         }
