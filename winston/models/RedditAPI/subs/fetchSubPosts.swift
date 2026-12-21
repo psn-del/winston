@@ -80,7 +80,17 @@ extension RedditAPI {
       subID += "&restrict_sr=on"
       
       // Add preferred sort to search url
-      subID += "&sort=\(Defaults[.SubredditFeedDefSettings].preferredSearchSort)"
+      let searchSort = Defaults[.SubredditFeedDefSettings].preferredSearchSort
+      switch searchSort {
+      case .best, .controversial:
+        subID += "&sort=relevance"
+      case .hot:
+        subID += "&sort=hot"
+      case .new:
+        subID += "&sort=new"
+      case .top(let topOption):
+        subID += "&sort=top&t=\(topOption.meta.apiValue)"
+      }
     }
     
     if let after = after {

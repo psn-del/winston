@@ -11,7 +11,7 @@ import Alamofire
 extension RedditAPI {
   func fetchInfo(fullnames: [String]) async -> FetchInfoResponse? {
     let params = FetchPostsPayload(id: fullnames.joined(separator: ","))
-    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/api/info", method: .get, params: params, paramsLocation: .queryString, decodable: FetchInfoResponse.self)  {
+    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/api/info", method: .get, params: params, paramsLocation: .queryString, decodable: FetchInfoResponse.self, webSessionAuth: .cookie())  {
     case .success(let data):
       return data
     case .failure(let error):

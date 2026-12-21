@@ -11,7 +11,7 @@ import Alamofire
 extension RedditAPI {
   func searchSubreddits(_ query: String) async -> [SubredditData]? {
     let params = SearchSubredditPayload(q: query)
-    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/subreddits/search", method: .get, params: params, paramsLocation: .queryString, decodable: Listing<SubredditData>.self)  {
+    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/subreddits/search.json", method: .get, params: params, paramsLocation: .queryString, decodable: Listing<SubredditData>.self, webSessionAuth: .cookie())  {
     case .success(let data):
       return data.data?.children?.compactMap { $0.data }
     case .failure(let error):

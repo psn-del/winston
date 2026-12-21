@@ -18,7 +18,7 @@ extension RedditAPI {
     }
     url += "/search.json"
     print(advanced)
-    switch await self.doRequest(url, method: .get, params: advanced, paramsLocation: .queryString, decodable: Listing<Either<PostData, CommentData>>.self)  {
+    switch await self.doRequest(url, method: .get, params: advanced, paramsLocation: .queryString, decodable: Listing<Either<PostData, CommentData>>.self, webSessionAuth: .cookie())  {
     case .success(let data):
       return (data.data?.children, data.data?.after)
     case .failure(_):
@@ -46,11 +46,17 @@ extension RedditAPI {
         self.limit = "\(limit)"
         
         switch sortOption {
-        case .best, .hot, .new, .controversial:
-            self.sort = sortOption.meta.apiValue
+        case .best, .controversial:
+            self.sort = "relevance"
+            self.time = ""
+        case .hot:
+            self.sort = "hot"
+            self.time = ""
+        case .new:
+            self.sort = "new"
             self.time = ""
         case .top(let topOption):
-            self.sort = sortOption.meta.apiValue
+            self.sort = "top"
             self.time = topOption.meta.apiValue
         }
     }
