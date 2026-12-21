@@ -51,6 +51,8 @@ struct Search: View {
   @State private var resultPosts: [Post] = []
   @State private var loading = false
   @State private var hideSpinner = false
+  @State private var searchFailed = false
+  @State private var searchTask: Task<Void, Never>? = nil
   @State var searchQuery = Debouncer("", delay: 0.25)
   
   @State private var dummyAllSub: Subreddit? = nil
@@ -64,65 +66,148 @@ struct Search: View {
     self._router = .init(initialValue: router)
   }
   
+  private func subredditScore(_ sub: Subreddit, needle: String) -> Int {
+    guard let data = sub.data else { return 0 }
+    let name = (data.display_name ?? sub.id).lowercased()
+    let prefixed = (data.display_name_prefixed ?? "").lowercased()
+    if name == needle { return 100 }
+    if name.hasPrefix(needle) { return 90 }
+    if name.contains(needle) { return 80 }
+    if prefixed.contains(needle) { return 70 }
+    if let title = data.title?.lowercased() {
+      if title == needle { return 65 }
+      if title.hasPrefix(needle) { return 60 }
+      if title.contains(needle) { return 55 }
+    }
+    let description = "\(data.public_description) \(data.description ?? "")".lowercased()
+    if description.contains(needle) { return 30 }
+    return 0
+  }
+  
+  private func userScore(_ user: User, needle: String) -> Int {
+    guard let name = user.data?.name.lowercased() else { return 0 }
+    if name == needle { return 100 }
+    if name.hasPrefix(needle) { return 90 }
+    if name.contains(needle) { return 80 }
+    return 0
+  }
+  
+  private func postScore(_ post: Post, needle: String) -> Int {
+    guard let data = post.data else { return 0 }
+    let title = data.title.lowercased()
+    let sub = data.subreddit.lowercased()
+    let body = (data.selftext ?? "").lowercased()
+    if title == needle { return 100 }
+    if title.hasPrefix(needle) { return 95 }
+    if sub == needle { return 90 }
+    if title.contains(needle) { return 85 }
+    if sub.contains(needle) { return 75 }
+    if body.contains(needle) { return 40 }
+    return 0
+  }
+  
+  private func ranked<T>(_ items: [T], needle: String, score: (T, String) -> Int) -> [T] {
+    items.enumerated().sorted { lhs, rhs in
+      let left = score(lhs.element, needle)
+      let right = score(rhs.element, needle)
+      return left == right ? lhs.offset < rhs.offset : left > right
+    }.map(\.element)
+  }
+  
+  private func finishFailure() async {
+    guard !Task.isCancelled else { return }
+    await MainActor.run {
+      guard !Task.isCancelled else { return }
+      withAnimation {
+        loading = false
+        hideSpinner = false
+        searchFailed = true
+      }
+    }
+  }
+  
   func fetch() {
-    if searchQuery.value == "" { return }
+    let query = searchQuery.value.trimmingCharacters(in: .whitespacesAndNewlines)
+    let needle = query.lowercased()
+    let type = searchType
+    searchTask?.cancel()
+    guard !query.isEmpty else {
+      withAnimation {
+        loading = false
+        hideSpinner = false
+        searchFailed = false
+      }
+      return
+    }
     withAnimation {
       loading = true
+      searchFailed = false
     }
-    switch searchType {
+    switch type {
     case .subreddit:
-      resultsSubs.removeAll()
-      Task(priority: .background) {
-        if let subs = await RedditAPI.shared.searchSubreddits(searchQuery.value)?.map({ Subreddit(data: $0) }) {
-          let filtered = await SubredditBlocker.shared.filter(subs.map { .subreddit($0) })
-          let visibleSubs = filtered.compactMap { entity -> Subreddit? in
-            if case .subreddit(let sub) = entity {
-              return sub
-            }
-            return nil
+      searchTask = Task(priority: .background) {
+        guard let subs = await RedditAPI.shared.searchSubreddits(query)?.map({ Subreddit(data: $0) }) else {
+          await finishFailure()
+          return
+        }
+        if Task.isCancelled { return }
+        let filtered = await SubredditBlocker.shared.filter(subs.map { .subreddit($0) })
+        if Task.isCancelled { return }
+        let visibleSubs = filtered.compactMap { entity -> Subreddit? in
+          if case .subreddit(let sub) = entity {
+            return sub
           }
-          await MainActor.run {
-            withAnimation {
-              resultsSubs = visibleSubs
-              loading = false
-              
-              hideSpinner = visibleSubs.isEmpty
-            }
+          return nil
+        }
+        let rankedSubs = ranked(visibleSubs, needle: needle, score: subredditScore)
+        await MainActor.run {
+          guard !Task.isCancelled else { return }
+          withAnimation {
+            resultsSubs = rankedSubs
+            loading = false
+            hideSpinner = rankedSubs.isEmpty
           }
         }
       }
     case .user:
-      resultsUsers.removeAll()
-      Task(priority: .background) {
-        if let users = await RedditAPI.shared.searchUsers(searchQuery.value)?.map({ User(data: $0) }) {
-          await MainActor.run {
-            withAnimation {
-              resultsUsers = users
-              loading = false
-              
-              hideSpinner = resultsUsers.isEmpty
-            }
+      searchTask = Task(priority: .background) {
+        guard let users = await RedditAPI.shared.searchUsers(query)?.map({ User(data: $0) }) else {
+          await finishFailure()
+          return
+        }
+        if Task.isCancelled { return }
+        let rankedUsers = ranked(users, needle: needle, score: userScore)
+        await MainActor.run {
+          guard !Task.isCancelled else { return }
+          withAnimation {
+            resultsUsers = rankedUsers
+            loading = false
+            hideSpinner = rankedUsers.isEmpty
           }
         }
       }
     case .post:
-      resultPosts.removeAll()
-      Task(priority: .background) {
-        if let dummyAllSub = dummyAllSub, let result = await dummyAllSub.fetchPosts(searchText: searchQuery.value), let newPosts = result.0 {
-          let filteredEntities = await SubredditBlocker.shared.filter(newPosts)
-          let actualNewPosts = filteredEntities.compactMap { entity in
-            if case .post(let post) = entity {
-              return post
-            }
-            return nil
+      searchTask = Task(priority: .background) {
+        guard let dummyAllSub = dummyAllSub, let result = await dummyAllSub.fetchPosts(searchText: query, limit: 100), let newPosts = result.0 else {
+          await finishFailure()
+          return
+        }
+        if Task.isCancelled { return }
+        let filteredEntities = await SubredditBlocker.shared.filter(newPosts)
+        if Task.isCancelled { return }
+        let actualNewPosts = filteredEntities.compactMap { entity in
+          if case .post(let post) = entity {
+            return post
           }
-          await MainActor.run {
-            withAnimation {
-              resultPosts = actualNewPosts
-              loading = false
-              
-              hideSpinner = resultPosts.isEmpty
-            }
+          return nil
+        }
+        let rankedPosts = ranked(actualNewPosts, needle: needle, score: postScore)
+        await MainActor.run {
+          guard !Task.isCancelled else { return }
+          withAnimation {
+            resultPosts = rankedPosts
+            loading = false
+            hideSpinner = rankedPosts.isEmpty
           }
         }
       }
@@ -170,6 +255,14 @@ struct Search: View {
               }
             }
           }
+          
+          if searchFailed {
+            Text("Couldn't load search results")
+              .fontSize(16, .medium)
+              .foregroundStyle(.secondary)
+              .frame(maxWidth: .infinity)
+              .padding(.vertical, 24)
+          }
         }
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -189,10 +282,14 @@ struct Search: View {
       .navigationTitle("Search")
       .onChange(of: searchType) { _ in fetch() }
       .onChange(of: searchQuery.debounced) { val in
-        if val == "" {
+        if val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          searchTask?.cancel()
           resultsSubs = []
           resultsUsers = []
           resultPosts = []
+          loading = false
+          hideSpinner = false
+          searchFailed = false
         }
         fetch()
       }

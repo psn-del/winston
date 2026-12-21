@@ -38,8 +38,8 @@ extension RedditAPI {
   }
   
   struct SearchUserPayload: Codable {
-    var count = 10
-    var limit = 25
+    var count = 0
+    var limit = 100
     var show = "all"
     var q: String
     var search_query_id = UUID().uuidString
