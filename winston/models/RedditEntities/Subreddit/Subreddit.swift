@@ -196,9 +196,15 @@ extension Subreddit {
   }
   
   func fetchPosts(sort: SubListingSortOption = .best, after: String? = nil, searchText: String? = nil, contentWidth: CGFloat = .screenW, flair: String? = nil, limit: Int = Defaults[.SubredditFeedDefSettings].chunkLoadSize) async -> ([RedditEntityType]?, String?)? {
-    let response = flair == nil && searchText == nil
-    ? await RedditAPI.shared.fetchSubPosts(data?.url ?? (id == "home" ? "" : id), limit: limit, sort: sort, after: after)
-    : await RedditAPI.shared.searchInSubreddit(data?.url ?? (id == "home" ? nil : id), RedditAPI.AdvancedPostsSearch(after: after, subreddit: data?.url ?? (id == "home" ? "" : id), flairs: flair == nil ? nil : [flair!], searchQuery: searchText, sortOption: sort, limit: limit))
+    let response: ([ListingChild<Either<PostData, CommentData>>]?, String?)?
+    if flair == nil && searchText == nil {
+      response = await RedditAPI.shared.fetchSubPosts(data?.url ?? (id == "home" ? "" : id), limit: limit, sort: sort, after: after)
+    } else {
+      let searchSubreddit = data?.url ?? (id == "home" ? nil : id)
+      let isGlobal = searchSubreddit == "all"
+      let advanced = RedditAPI.AdvancedPostsSearch(after: after, subreddit: searchSubreddit ?? "", flairs: flair == nil ? nil : [flair!], searchQuery: searchText, restrictSr: isGlobal ? "false" : "true", sortOption: sort, limit: limit)
+      response = await RedditAPI.shared.searchInSubreddit(isGlobal ? nil : searchSubreddit, advanced)
+    }
     if let response, let data = response.0 {
       var isMixed = false
       let datas = data.compactMap {

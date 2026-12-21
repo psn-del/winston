@@ -96,21 +96,26 @@ struct Search: View {
     guard let data = post.data else { return 0 }
     let title = data.title.lowercased()
     let sub = data.subreddit.lowercased()
+    let prefixed = data.subreddit_name_prefixed.lowercased()
     let body = (data.selftext ?? "").lowercased()
     if title == needle { return 100 }
     if title.hasPrefix(needle) { return 95 }
     if sub == needle { return 90 }
     if title.contains(needle) { return 85 }
     if sub.contains(needle) { return 75 }
+    if prefixed.contains(needle) { return 74 }
     if body.contains(needle) { return 40 }
     return 0
   }
   
-  private func ranked<T>(_ items: [T], needle: String, score: (T, String) -> Int) -> [T] {
-    items.enumerated().sorted { lhs, rhs in
-      let left = score(lhs.element, needle)
-      let right = score(rhs.element, needle)
-      return left == right ? lhs.offset < rhs.offset : left > right
+  private func bestMatches<T>(_ items: [T], needle: String, score: (T, String) -> Int) -> [T] {
+    let scored = items.enumerated().map { item in
+      (offset: item.offset, element: item.element, score: score(item.element, needle))
+    }
+    let withMatches = scored.filter { $0.score > 0 }
+    let selected = withMatches.isEmpty ? scored : withMatches
+    return selected.sorted { lhs, rhs in
+      lhs.score == rhs.score ? lhs.offset < rhs.offset : lhs.score > rhs.score
     }.map(\.element)
   }
   
@@ -128,7 +133,7 @@ struct Search: View {
   
   func fetch() {
     let query = searchQuery.value.trimmingCharacters(in: .whitespacesAndNewlines)
-    let needle = query.lowercased()
+    let needle = SubredditBlocker.phrase(query)
     let type = searchType
     searchTask?.cancel()
     guard !query.isEmpty else {
@@ -146,11 +151,19 @@ struct Search: View {
     switch type {
     case .subreddit:
       searchTask = Task(priority: .background) {
-        guard let subs = await RedditAPI.shared.searchSubreddits(query)?.map({ Subreddit(data: $0) }) else {
+        let canonical = SubredditBlocker.canonicalName(query)
+        let foundSubs = await RedditAPI.shared.searchSubreddits(query)
+        var subs = foundSubs?.map({ Subreddit(data: $0) }) ?? []
+        if SubredditBlocker.isValidSubredditName(canonical),
+           !subs.contains(where: { SubredditBlocker.namesMatch($0.data?.display_name ?? $0.id, canonical) }),
+           let direct = (await RedditAPI.shared.fetchSub(canonical))?.data {
+          subs.insert(Subreddit(data: direct), at: 0)
+        }
+        if Task.isCancelled { return }
+        guard !subs.isEmpty else {
           await finishFailure()
           return
         }
-        if Task.isCancelled { return }
         let filtered = await SubredditBlocker.shared.filter(subs.map { .subreddit($0) })
         if Task.isCancelled { return }
         let visibleSubs = filtered.compactMap { entity -> Subreddit? in
@@ -159,7 +172,7 @@ struct Search: View {
           }
           return nil
         }
-        let rankedSubs = ranked(visibleSubs, needle: needle, score: subredditScore)
+        let rankedSubs = bestMatches(visibleSubs, needle: needle, score: subredditScore)
         await MainActor.run {
           guard !Task.isCancelled else { return }
           withAnimation {
@@ -176,7 +189,7 @@ struct Search: View {
           return
         }
         if Task.isCancelled { return }
-        let rankedUsers = ranked(users, needle: needle, score: userScore)
+        let rankedUsers = bestMatches(users, needle: needle, score: userScore)
         await MainActor.run {
           guard !Task.isCancelled else { return }
           withAnimation {
@@ -201,7 +214,7 @@ struct Search: View {
           }
           return nil
         }
-        let rankedPosts = ranked(actualNewPosts, needle: needle, score: postScore)
+        let rankedPosts = bestMatches(actualNewPosts, needle: needle, score: postScore)
         await MainActor.run {
           guard !Task.isCancelled else { return }
           withAnimation {

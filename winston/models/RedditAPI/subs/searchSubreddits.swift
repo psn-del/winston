@@ -26,7 +26,7 @@ extension RedditAPI {
     var show = "all"
     var q: String
     var search_query_id = UUID().uuidString
-    var typeahead_active = true
+    var typeahead_active = false
     var sr_detail = true
     var sort = "relevance"
     var raw_json = 1
