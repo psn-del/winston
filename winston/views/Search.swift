@@ -9,10 +9,26 @@ import SwiftUI
 import NukeUI
 import Defaults
 
-enum SearchType: String {
+enum SearchType: String, CaseIterable {
   case subreddit = "Subreddit"
   case user = "User"
   case post = "Post"
+  
+  var label: String {
+    switch self {
+    case .subreddit: return "Subreddits"
+    case .user: return "Users"
+    case .post: return "Posts"
+    }
+  }
+  
+  var icon: String {
+    switch self {
+    case .subreddit: return "rectangle.stack"
+    case .user: return "person"
+    case .post: return "doc.text"
+    }
+  }
 }
 
 struct SearchOption: View {
@@ -45,25 +61,75 @@ enum SearchTypeArr {
 struct Search: View {
   @State var router: Router
   
-  @State private var searchType: SearchType = .subreddit
+  @State private var searchType: SearchType
   @State private var resultsSubs: [Subreddit] = []
   @State private var resultsUsers: [User] = []
   @State private var resultPosts: [Post] = []
   @State private var loading = false
-  @State private var hideSpinner = false
   @State private var searchFailed = false
   @State private var searchTask: Task<Void, Never>? = nil
+  @State private var activeQuery = ""
+  @State private var showClearHistoryConfirm = false
   @State var searchQuery = Debouncer("", delay: 0.25)
+  @Namespace private var searchTypeNS
   
   @State private var dummyAllSub: Subreddit? = nil
   @State private var searchViewLoaded: Bool = false
   
   @Default(.PostLinkDefSettings) private var postLinkDefSettings
+  @Default(.recentSearches) private var recentSearches
+  @Default(.SubredditFeedDefSettings) private var subredditFeedDefSettings
   @Environment(\.useTheme) private var theme
   @Environment(\.contentWidth) private var contentWidth
   
   init(router: Router) {
     self._router = .init(initialValue: router)
+    let savedType = SearchType(rawValue: Defaults[.lastSearchType]) ?? .subreddit
+    self._searchType = .init(initialValue: savedType)
+  }
+  
+  private var trimmedQuery: String {
+    searchQuery.value.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+  
+  private var resultsCount: Int {
+    switch searchType {
+    case .subreddit: return resultsSubs.count
+    case .user: return resultsUsers.count
+    case .post: return resultPosts.count
+    }
+  }
+  
+  private var resultsHeaderText: String {
+    switch searchType {
+    case .subreddit:
+      return "\(resultsSubs.count) \(resultsSubs.count == 1 ? "community" : "communities")"
+    case .user:
+      return "\(resultsUsers.count) \(resultsUsers.count == 1 ? "person" : "people")"
+    case .post:
+      return "\(resultPosts.count) \(resultPosts.count == 1 ? "post" : "posts")"
+    }
+  }
+  
+  private var suggestedQueries: [String] {
+    switch searchType {
+    case .subreddit: return ["Photography", "Space", "Cooking", "MechanicalKeyboards"]
+    case .user: return []
+    case .post: return ["Space", "Photography", "Cooking", "Hidden gems"]
+    }
+  }
+  
+  private var isAwaitingSearch: Bool {
+    loading || activeQuery != trimmedQuery
+  }
+  
+  private func remember(_ term: String) {
+    let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    var updated = recentSearches
+    updated.removeAll { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+    updated.insert(trimmed, at: 0)
+    recentSearches = Array(updated.prefix(8))
   }
   
   private func subredditScore(_ sub: Subreddit, needle: String) -> Int {
@@ -125,7 +191,6 @@ struct Search: View {
       guard !Task.isCancelled else { return }
       withAnimation {
         loading = false
-        hideSpinner = false
         searchFailed = true
       }
     }
@@ -135,32 +200,40 @@ struct Search: View {
     let query = searchQuery.value.trimmingCharacters(in: .whitespacesAndNewlines)
     let needle = SubredditBlocker.phrase(query)
     let type = searchType
+    let sort = subredditFeedDefSettings.preferredSearchSort
     searchTask?.cancel()
     guard !query.isEmpty else {
+      activeQuery = ""
       withAnimation {
         loading = false
-        hideSpinner = false
         searchFailed = false
+        resultsSubs = []
+        resultsUsers = []
+        resultPosts = []
       }
       return
     }
+    activeQuery = query
     withAnimation {
       loading = true
       searchFailed = false
+      resultsSubs = []
+      resultsUsers = []
+      resultPosts = []
     }
     switch type {
     case .subreddit:
       searchTask = Task(priority: .background) {
         let canonical = SubredditBlocker.canonicalName(query)
-        let foundSubs = await RedditAPI.shared.searchSubreddits(query)
-        var subs = foundSubs?.map({ Subreddit(data: $0) }) ?? []
+        let found = await RedditAPI.shared.searchSubreddits(query)
+        var subs = found?.map({ Subreddit(data: $0) }) ?? []
         if SubredditBlocker.isValidSubredditName(canonical),
            !subs.contains(where: { SubredditBlocker.namesMatch($0.data?.display_name ?? $0.id, canonical) }),
            let direct = (await RedditAPI.shared.fetchSub(canonical))?.data {
           subs.insert(Subreddit(data: direct), at: 0)
         }
         if Task.isCancelled { return }
-        guard !subs.isEmpty else {
+        if found == nil && subs.isEmpty {
           await finishFailure()
           return
         }
@@ -178,7 +251,6 @@ struct Search: View {
           withAnimation {
             resultsSubs = rankedSubs
             loading = false
-            hideSpinner = rankedSubs.isEmpty
           }
         }
       }
@@ -195,13 +267,12 @@ struct Search: View {
           withAnimation {
             resultsUsers = rankedUsers
             loading = false
-            hideSpinner = rankedUsers.isEmpty
           }
         }
       }
     case .post:
       searchTask = Task(priority: .background) {
-        guard let dummyAllSub = dummyAllSub, let result = await dummyAllSub.fetchPosts(searchText: query, limit: 100), let newPosts = result.0 else {
+        guard let dummyAllSub = dummyAllSub, let result = await dummyAllSub.fetchPosts(sort: sort, searchText: query, limit: 100), let newPosts = result.0 else {
           await finishFailure()
           return
         }
@@ -220,9 +291,248 @@ struct Search: View {
           withAnimation {
             resultPosts = rankedPosts
             loading = false
-            hideSpinner = rankedPosts.isEmpty
           }
         }
+      }
+    }
+  }
+  
+  private var searchTypeSelector: some View {
+    HStack(spacing: 4) {
+      ForEach(SearchType.allCases, id: \.self) { type in
+        let active = type == searchType
+        Button {
+          guard searchType != type else { return }
+          Hap.shared.play(intensity: 0.7, sharpness: 0.6)
+          withAnimation(.snappy(duration: 0.22)) {
+            searchType = type
+          }
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: type.icon)
+              .fontSize(13, .semibold)
+            Text(type.label)
+              .fontSize(14, .semibold)
+          }
+          .foregroundColor(active ? Color.white : Color.primary.opacity(0.62))
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 10)
+          .background {
+            if active {
+              Capsule(style: .continuous)
+                .fill(Color.accentColor)
+                .matchedGeometryEffect(id: "searchTypePill", in: searchTypeNS)
+            }
+          }
+          .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Search \(type.label)")
+        .accessibilityAddTraits(active ? .isSelected : [])
+      }
+    }
+    .padding(4)
+    .background(Capsule(style: .continuous).fill(Color.secondary.opacity(0.14)))
+  }
+  
+  private var postSortMenu: some View {
+    Menu {
+      ForEach(Array(SubListingSortOption.allCases), id: \.self) { opt in
+        if let children = opt.meta.children {
+          Menu {
+            ForEach(children, id: \.self.meta.apiValue) { child in
+              if let val = child.valueWithParent as? SubListingSortOption {
+                Button(child.meta.label, systemImage: child.meta.icon) {
+                  subredditFeedDefSettings.preferredSearchSort = val
+                }
+              }
+            }
+          } label: {
+            Label(opt.meta.label, systemImage: opt.meta.icon)
+          }
+        } else {
+          Button(opt.meta.label, systemImage: opt.meta.icon) {
+            subredditFeedDefSettings.preferredSearchSort = opt
+          }
+        }
+      }
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: subredditFeedDefSettings.preferredSearchSort.meta.icon)
+        Text(subredditFeedDefSettings.preferredSearchSort.meta.label)
+      }
+      .fontSize(14, .semibold)
+      .foregroundColor(Color.accentColor)
+    }
+  }
+  
+  @ViewBuilder
+  private var searchLanding: some View {
+    if !recentSearches.isEmpty {
+      Section {
+        ForEach(recentSearches, id: \.self) { term in
+          Button {
+            Hap.shared.play(intensity: 0.5, sharpness: 0.5)
+            searchQuery.value = term
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: "clock.arrow.circlepath")
+                .fontSize(16, .medium)
+                .foregroundColor(.secondary)
+                .frame(width: 24)
+              Text(term)
+                .fontSize(16, .medium)
+                .foregroundColor(.primary)
+                .lineLimit(1)
+              Spacer()
+              Image(systemName: "arrow.up.left")
+                .fontSize(13, .semibold)
+                .foregroundColor(.secondary.opacity(0.6))
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+              withAnimation {
+                recentSearches.removeAll { $0.caseInsensitiveCompare(term) == .orderedSame }
+              }
+            } label: {
+              Label("Remove", systemImage: "trash")
+            }
+          }
+        }
+      } header: {
+        HStack {
+          Text("Recent searches")
+          Spacer()
+          Button("Clear") {
+            showClearHistoryConfirm = true
+          }
+          .fontSize(14, .medium)
+          .foregroundColor(Color.accentColor)
+          .textCase(nil)
+          .buttonStyle(.plain)
+        }
+      }
+    }
+    
+    Section {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 10) {
+          Image(systemName: "magnifyingglass")
+            .fontSize(18, .semibold)
+            .foregroundColor(Color.accentColor)
+          Text("Search Reddit")
+            .fontSize(20, .bold)
+        }
+        Text("Find communities, people, and posts across Reddit.")
+          .fontSize(15, .medium)
+          .foregroundColor(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .padding(.vertical, 10)
+    }
+    
+    if !suggestedQueries.isEmpty {
+      Section {
+        ForEach(suggestedQueries, id: \.self) { term in
+          Button {
+            Hap.shared.play(intensity: 0.5, sharpness: 0.5)
+            remember(term)
+            searchQuery.value = term
+          } label: {
+            HStack(spacing: 10) {
+              Image(systemName: "arrow.up.right")
+                .fontSize(13, .semibold)
+                .foregroundColor(.secondary)
+                .frame(width: 20)
+              Text(term)
+                .fontSize(16, .medium)
+                .foregroundColor(.primary)
+              Spacer()
+              Image(systemName: "chevron.right")
+                .fontSize(12, .semibold)
+                .foregroundColor(.secondary.opacity(0.45))
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        }
+      } header: {
+        Text("Try searching for")
+      }
+    }
+  }
+  
+  @ViewBuilder
+  private var searchContent: some View {
+    if isAwaitingSearch {
+      Section {
+        VStack(spacing: 14) {
+          ProgressView()
+          Text("Searching Reddit…")
+            .fontSize(15, .medium)
+            .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 56)
+      }
+    } else if searchFailed && resultsCount == 0 {
+      Section {
+        ContentUnavailableView {
+          Label("Couldn't search Reddit", systemImage: "wifi.exclamationmark")
+        } description: {
+          Text("Check your connection and try again.")
+        } actions: {
+          Button("Try Again") {
+            fetch()
+          }
+          .buttonStyle(.borderedProminent)
+        }
+      }
+    } else if resultsCount == 0 {
+      Section {
+        ContentUnavailableView.search(text: trimmedQuery)
+      }
+    } else {
+      Section {
+        switch searchType {
+        case .subreddit:
+          ForEach(resultsSubs) { sub in
+            SubredditLink(sub: sub)
+          }
+        case .user:
+          ForEach(resultsUsers) { user in
+            UserLink(user: user)
+          }
+        case .post:
+          if let dummyAllSub = dummyAllSub {
+            ForEach(resultPosts) { post in
+              if let winstonData = post.winstonData {
+                PostLink(id: post.id, theme: theme.postLinks, showSub: true, compactPerSubreddit: nil, contentWidth: contentWidth, defSettings: postLinkDefSettings)
+                  .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                  .animation(.default, value: resultPosts)
+                  .environment(\.contextPost, post)
+                  .environment(\.contextSubreddit, dummyAllSub)
+                  .environment(\.contextPostWinstonData, winstonData)
+              }
+            }
+          }
+        }
+      } header: {
+        HStack(alignment: .firstTextBaseline) {
+          Text(resultsHeaderText)
+            .fontSize(15, .semibold)
+            .foregroundColor(.primary)
+          Spacer()
+          if searchType == .post {
+            postSortMenu
+          }
+        }
+        .textCase(nil)
       }
     }
   }
@@ -232,49 +542,14 @@ struct Search: View {
       List {
         Group {
           Section {
-            HStack {
-              SearchOption(activateSearchType: { searchType = .subreddit }, active: searchType == SearchType.subreddit, searchType: .subreddit)
-              SearchOption(activateSearchType: { searchType = .user }, active: searchType == SearchType.user, searchType: .user)
-              SearchOption(activateSearchType: { searchType = .post }, active: searchType == SearchType.post, searchType: .post)
-            }
-            .id("options")
+            searchTypeSelector
+              .id("options")
           }
           
-          Section {
-            switch searchType {
-            case .subreddit:
-              ForEach(resultsSubs) { sub in
-                SubredditLink(sub: sub)
-              }
-            case .user:
-              ForEach(resultsUsers) { user in
-                UserLink(user: user)
-              }
-            case .post:
-              if let dummyAllSub = dummyAllSub {
-                ForEach(resultPosts) { post in
-                  if let winstonData = post.winstonData {
-                    //                      SwipeRevolution(size: winstonData.postDimensions.size, actionsSet: postSwipeActions, entity: post) { controller in
-                    PostLink(id: post.id, theme: theme.postLinks, showSub: true, compactPerSubreddit: nil, contentWidth: contentWidth, defSettings: postLinkDefSettings)
-//                    .swipyRev(size: winstonData.postDimensions.size, actionsSet: postSwipeActions, entity: post)
-                    //                      }
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .animation(.default, value: resultPosts)
-                    .environment(\.contextPost, post)
-                    .environment(\.contextSubreddit, dummyAllSub)
-                    .environment(\.contextPostWinstonData, winstonData)
-                  }
-                }
-              }
-            }
-          }
-          
-          if searchFailed {
-            Text("Couldn't load search results")
-              .fontSize(16, .medium)
-              .foregroundStyle(.secondary)
-              .frame(maxWidth: .infinity)
-              .padding(.vertical, 24)
+          if trimmedQuery.isEmpty {
+            searchLanding
+          } else {
+            searchContent
           }
         }
         .listRowSeparator(.hidden)
@@ -283,7 +558,6 @@ struct Search: View {
       }
       .themedListBG(theme.lists.bg)
       .listStyle(.plain)
-      .loader(loading, hideSpinner && !searchQuery.value.isEmpty)
       .attachViewControllerToRouter(tabID: .search)
       .injectInTabDestinations()
       .scrollDismissesKeyboard(.automatic)
@@ -291,20 +565,43 @@ struct Search: View {
       .autocorrectionDisabled(true)
       .textInputAutocapitalization(.none)
       .refreshable { fetch() }
-      .onSubmit(of: .search) { fetch() }
+      .onSubmit(of: .search) {
+        remember(searchQuery.value)
+        fetch()
+      }
       .navigationTitle("Search")
-      .onChange(of: searchType) { _ in fetch() }
+      .onChange(of: searchType) { newType in
+        Defaults[.lastSearchType] = newType.rawValue
+        fetch()
+      }
       .onChange(of: searchQuery.debounced) { val in
         if val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           searchTask?.cancel()
-          resultsSubs = []
-          resultsUsers = []
-          resultPosts = []
-          loading = false
-          hideSpinner = false
-          searchFailed = false
+          activeQuery = ""
+          withAnimation {
+            resultsSubs = []
+            resultsUsers = []
+            resultPosts = []
+            loading = false
+            searchFailed = false
+          }
         }
         fetch()
+      }
+      .onChange(of: subredditFeedDefSettings.preferredSearchSort) { _ in
+        if searchType == .post {
+          fetch()
+        }
+      }
+      .confirmationDialog("Clear recent searches?", isPresented: $showClearHistoryConfirm, titleVisibility: .visible) {
+        Button("Clear", role: .destructive) {
+          withAnimation {
+            recentSearches = []
+          }
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("This removes your recent searches from this device.")
       }
       .onAppear() {
         if !searchViewLoaded {
