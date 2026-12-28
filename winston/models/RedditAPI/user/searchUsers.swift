@@ -15,7 +15,7 @@ extension RedditAPI {
   
   func searchUsersPage(_ query: String, after: String? = nil) async -> (users: [UserData], after: String?)? {
     let params = SearchUserPayload(q: query, after: after ?? "")
-    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/users/search.json", method: .get, params: params, paramsLocation: .queryString, decodable: Listing<Either<UserData, BannedUser>>.self, webSessionAuth: .cookie())  {
+    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/users/search", method: .get, params: params, paramsLocation: .queryString, decodable: Listing<Either<UserData, BannedUser>>.self)  {
     case .success(let data):
       guard let listing = data.data else { return nil }
       var result: [UserData] = []
@@ -49,7 +49,7 @@ extension RedditAPI {
     var q: String
     var after = ""
     var search_query_id = UUID().uuidString
-    var typeahead_active = false
+    var typeahead_active = true
     var sr_detail = true
     var sort = "relevance"
     var raw_json = 1

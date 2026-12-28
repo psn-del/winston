@@ -201,9 +201,8 @@ extension Subreddit {
       response = await RedditAPI.shared.fetchSubPosts(data?.url ?? (id == "home" ? "" : id), limit: limit, sort: sort, after: after)
     } else {
       let searchSubreddit = data?.url ?? (id == "home" ? nil : id)
-      let isGlobal = searchSubreddit == "all"
-      let advanced = RedditAPI.AdvancedPostsSearch(after: after, subreddit: searchSubreddit ?? "", flairs: flair == nil ? nil : [flair!], searchQuery: searchText, restrictSr: isGlobal ? "false" : "true", sortOption: sort, limit: limit)
-      response = await RedditAPI.shared.searchInSubreddit(isGlobal ? nil : searchSubreddit, advanced)
+      let advanced = RedditAPI.AdvancedPostsSearch(after: after, subreddit: searchSubreddit ?? "", flairs: flair == nil ? nil : [flair!], searchQuery: searchText, sortOption: sort, limit: limit)
+      response = await RedditAPI.shared.searchInSubreddit(searchSubreddit, advanced)
     }
     if let response, let data = response.0 {
       var isMixed = false
@@ -629,8 +628,8 @@ final class SubredditBlocker {
     let keyword = Self.phrase(rawKeyword)
     guard !keyword.isEmpty else { return nil }
     let limit = Defaults[.SubredditFeedDefSettings].chunkLoadSize
-    let advanced = RedditAPI.AdvancedPostsSearch(after: after, subreddit: "", flairs: nil, searchQuery: keyword, restrictSr: "false", sortOption: sortOption, limit: limit)
-    guard let response = await RedditAPI.shared.searchInSubreddit(nil, advanced), let children = response.0 else { return nil }
+    let advanced = RedditAPI.AdvancedPostsSearch(after: after, subreddit: "all", flairs: nil, searchQuery: keyword, restrictSr: "true", sortOption: sortOption, limit: limit)
+    guard let response = await RedditAPI.shared.searchInSubreddit("all", advanced), let children = response.0 else { return nil }
     let datas = children.compactMap { child -> PostData? in
       if case .first(let postData) = child.data {
         return postData
