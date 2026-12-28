@@ -11,6 +11,9 @@ import Defaults
 
 extension RedditAPI {
   func fetchSubPosts(_ id: String, limit: Int = Defaults[.SubredditFeedDefSettings].chunkLoadSize, sort: SubListingSortOption = .best, after: String? = nil) async -> ([ListingChild<Either<PostData, CommentData>>]?, String?)? {
+      if id == savedKeyword, RedditAPI.shared.me == nil {
+        _ = await self.fetchMe()
+      }
       let subID = buildSubID(id, sort, after)
     let params = FetchSubPostsPayload(limit: limit, after: after)
           
@@ -26,6 +29,9 @@ extension RedditAPI {
   }
   
   func fetchSavedPosts(_ id: String, after: String? = nil, searchText: String? = nil) async -> [Either<PostData, CommentData>]? {
+    if RedditAPI.shared.me == nil {
+      _ = await self.fetchMe()
+    }
     let subID = buildSubID(id, nil, after, searchText)
     let limit = Defaults[.SubredditFeedDefSettings].chunkLoadSize
     let params = FetchSubsPayload(limit: limit, after: after)
@@ -47,7 +53,7 @@ extension RedditAPI {
   
     if id != savedKeyword {
       subID = id == "" ? "/" : id.hasPrefix("/r/") ? id : "/r/\(id)"
-    } else if let username = RedditAPI.shared.me?.data?.name {
+    } else if let username = RedditAPI.shared.me?.data?.name ?? RedditCredentialsManager.shared.selectedCredential?.userName, !username.isEmpty {
       subID = "/user/\(username)/saved"
     } else {
       print("Sub ID failed to build. Invalid logic... content will fail to load.")

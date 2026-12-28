@@ -11,6 +11,7 @@ import MarkdownUI
 struct SubredditRulesTab: View {
   var subreddit: Subreddit
   @State var loading = true
+  @State var failed = false
   @State var data: RedditAPI.FetchSubRulesResponse?
     var body: some View {
       if loading {
@@ -20,16 +21,36 @@ struct SubredditRulesTab: View {
           .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
           .onAppear {
             Task(priority: .background) {
-              if let newData = await subreddit.fetchRules() {
+              let newData = await subreddit.fetchRules()
+              await MainActor.run {
                 withAnimation {
                   data = newData
+                  failed = newData == nil
+                  loading = false
                 }
-              }
-              withAnimation {
-                loading = false
               }
             }
           }
+      } else if failed {
+        VStack(spacing: 12) {
+          Image(systemName: "wifi.exclamationmark")
+            .fontSize(30, .semibold)
+            .foregroundColor(.secondary)
+          Text("Couldn't load the rules")
+            .fontSize(17, .bold)
+          Text("Check your connection and try again.")
+            .fontSize(14, .medium)
+            .foregroundColor(.secondary)
+            .multilineTextAlignment(.center)
+          Button("Try Again") {
+            failed = false
+            loading = true
+          }
+          .buttonStyle(.actionOutlined)
+        }
+        .frame(maxWidth: .infinity, minHeight: 220)
+        .padding(.horizontal, 24)
+        .listRowBackground(Color.clear)
       } else {
         if let data = data, let rules = data.rules {
           Section {

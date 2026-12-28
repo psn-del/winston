@@ -121,7 +121,8 @@ class RedditAPI {
             var attempt = 0
             while true {
                 guard let headers = await fetchRequestHeaders(force: renewed, includeAuth: authenticated, altCredential: credential, saveToken: saveToken, webSessionAuth: route.webSessionAuth, requestURL: resolvedURL) else {
-                    return .failure(.serverTrustEvaluationFailed(reason: .noPublicKeysFound))
+                    lastResult = .failure(.serverTrustEvaluationFailed(reason: .noPublicKeysFound))
+                    continue routeLoop
                 }
                 let (result, response, data) = await perform(resolvedURL, headers)
                 switch result {
@@ -145,6 +146,9 @@ class RedditAPI {
                         attempt += 1
                         try? await Task.sleep(for: .milliseconds(300 * attempt))
                         continue
+                    }
+                    if isWebSession, route.auth == .bearer, let code = error.responseCode, [400, 401, 403].contains(code) {
+                        continue routeLoop
                     }
                     return result
                 }

@@ -24,7 +24,9 @@ struct SubredditInfo: View {
   var subreddit: Subreddit
   
   @State private var selectedTab: SubInfoTabs = .info
-  
+  @State private var loadingInfo = false
+  @State private var failedInfo = false
+  @State private var infoRequested = false
   @State private var addedToFavs = false
   @Default(.likedButNotSubbed) var likedButNotSubbed
   @Environment(\.useTheme) private var theme
@@ -66,7 +68,7 @@ struct SubredditInfo: View {
             ToolbarItem(){
               Button{
                 Task{
-                  if !data.user_has_favorited! {
+                  if !(data.user_has_favorited ?? false) {
                     let liked = subreddit.localFavoriteToggle()
                     if liked {
                       addedToFavs.toggle()
@@ -76,7 +78,7 @@ struct SubredditInfo: View {
                   }
                 }
               } label: {
-                Label("Favorites", systemImage: (isliked || data.user_has_favorited!) ? "star.fill" : "star")
+                Label("Favorites", systemImage: (isliked || (data.user_has_favorited ?? false)) ? "star.fill" : "star")
                   .foregroundColor(.blue)
                   .labelStyle(.iconOnly)
               }
@@ -89,16 +91,56 @@ struct SubredditInfo: View {
               .listRowBackground(Color.clear)
               .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
           case .myposts:
-            SubredditMyPostsTab()
+            SubredditMyPostsTab(subreddit: subreddit)
           case .rules:
             SubredditRulesTab(subreddit: subreddit)
           }
+        } else if failedInfo {
+          VStack(spacing: 12) {
+            Image(systemName: "wifi.exclamationmark")
+              .fontSize(30, .semibold)
+              .foregroundColor(.secondary)
+            Text("Couldn't load this community")
+              .fontSize(18, .bold)
+            Text("Check your connection and try again.")
+              .fontSize(14, .medium)
+              .foregroundColor(.secondary)
+              .multilineTextAlignment(.center)
+            Button("Try Again") {
+              loadingInfo = true
+              failedInfo = false
+              Task {
+                await subreddit.refreshSubreddit()
+                loadingInfo = false
+                failedInfo = subreddit.data == nil
+              }
+            }
+            .buttonStyle(.actionOutlined)
+          }
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 48)
+          .padding(.horizontal, 24)
+          .listRowBackground(Color.clear)
+        } else {
+          ProgressView()
+            .frame(maxWidth: .infinity, minHeight: 300)
+            .listRowBackground(Color.clear)
         }
       }
       .listRowSeparator(.hidden)
     }
     .themedListBG(theme.lists.bg)
     .navigationBarTitleDisplayMode(.inline)
+    .task(id: subreddit.id) {
+      if subreddit.data == nil && !infoRequested {
+        infoRequested = true
+        loadingInfo = true
+        failedInfo = false
+        await subreddit.refreshSubreddit()
+        loadingInfo = false
+        failedInfo = subreddit.data == nil
+      }
+    }
   }
 }
 //

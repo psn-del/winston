@@ -27,6 +27,7 @@ struct PostReplies: View {
   
   @State private var seenComments: String?
   @State private var loading = true
+  @State private var failed = false
   @Environment(\.globalLoaderDismiss) private var globalLoaderDismiss
   
   func asyncFetch(_ full: Bool, _ altIgnoreSpecificComment: Bool? = nil) async {
@@ -39,6 +40,7 @@ struct PostReplies: View {
         withAnimation {
           comments = newComments
           loading = false
+          failed = false
         }
 
         if var specificID = highlightID {
@@ -54,6 +56,7 @@ struct PostReplies: View {
       await MainActor.run {
         withAnimation {
           loading = false
+          failed = true
         }
       }
     }
@@ -149,6 +152,30 @@ struct PostReplies: View {
             withAnimation { seenComments = post.winstonData?.seenComments }
           }
           .id("loading-comments")
+      } else if failed && comments.isEmpty {
+        VStack(spacing: 12) {
+          Image(systemName: "wifi.exclamationmark")
+            .fontSize(30, .semibold)
+            .foregroundColor(.secondary)
+          Text("Couldn't load comments")
+            .fontSize(18, .bold)
+          Text("Check your connection and try again.")
+            .fontSize(14, .medium)
+            .foregroundColor(.secondary)
+            .multilineTextAlignment(.center)
+          Button("Try Again") {
+            loading = true
+            failed = false
+            Task(priority: .background) {
+              await asyncFetch(true)
+            }
+          }
+          .buttonStyle(.actionOutlined)
+        }
+        .frame(maxWidth: .infinity, minHeight: 200)
+        .padding(.horizontal, 24)
+        .listRowBackground(Color.clear)
+        .id("comments-error")
       } else if comments.count == 0 {
         Text(QuirkyMessageUtil.noCommentsFoundMessage())
           .frame(maxWidth: .infinity, minHeight: 300)

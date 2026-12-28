@@ -14,6 +14,7 @@ extension RedditAPI {
         await MainActor.run {
             RedditAPI.shared.me = me
         }
+        return me.data
     } else {
       switch await self.doRequest("\(RedditAPI.redditApiURLBase)/api/v1/me", method: .get, decodable: UserData.self, altCredential: altCredential, saveToken: saveToken)  {
       case .success(let data):
@@ -23,13 +24,9 @@ extension RedditAPI {
         return data
       case .failure(let error):
         print(error)
-        await MainActor.run {
-          RedditAPI.shared.me = nil
-        }
-        return nil
+        return me?.data
       }
     }
-    return nil
   }
 }
 

@@ -47,7 +47,7 @@ struct Subreddits: View, Equatable {
   
   var sections: [String:[CachedSub]] {
     return Dictionary(grouping: subreddits.filter({ $0.user_is_subscriber })) { sub in
-      return String((sub.display_name ?? "a").first!.uppercased())
+      return String((sub.display_name?.first ?? "a")).uppercased()
     }
   }
   

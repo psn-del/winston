@@ -72,7 +72,7 @@ struct MessageData: GenericRedditEntityDataType {
 
 func getPostId(from urlString: String) -> String? {
     let pathComponents = urlString.components(separatedBy: "/")
-    guard pathComponents.count > 2 else { return nil }
+    guard pathComponents.count > 4 else { return nil }
     return pathComponents[4]
 }
 

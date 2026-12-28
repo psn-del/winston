@@ -18,6 +18,8 @@ struct UserView: View {
   @State private var lastActivities: [Either<Post, Comment>]?
   @State private var contentWidth: CGFloat = 0
   @State private var loadingOverview = true
+  @State private var isLoadingMore = false
+  @State private var loadFailed = false
   @State private var lastItemId: String? = nil
   @Environment(\.useTheme) private var selectedTheme
   @EnvironmentObject private var routerProxy: RouterProxy
@@ -43,35 +45,46 @@ struct UserView: View {
 //  @Environment(\.contentWidth) private var contentWidth
   
   func refresh() async {
+    await MainActor.run {
+      loadFailed = false
+    }
     await user.refetchUser()
     if let data = await user.refetchOverview(dataTypeFilter) {
       await MainActor.run {
         withAnimation {
           loadingOverview = false
+          loadFailed = false
           lastActivities = data
+          lastItemId = data.last.map { getItemId(for: $0) }
         }
       }
       
       await user.redditAPI.updateOverviewSubjectsWithAvatar(subjects: data, avatarSize: selectedTheme.postLinks.theme.badge.avatar.size)
-      
-      if let lastItem = data.last {
-        lastItemId = getItemId(for: lastItem)
+    } else {
+      await MainActor.run {
+        withAnimation {
+          loadingOverview = false
+          loadFailed = true
+        }
       }
     }
   }
   
   func loadNextData() {
+    guard !isLoadingMore, let lastId = lastItemId else { return }
+    isLoadingMore = true
     Task {
-      if let lastId = lastItemId, let overviewData = await user.refetchOverview(dataTypeFilter, lastId) {
-        await MainActor.run {
-          withAnimation {
-            lastActivities?.append(contentsOf: overviewData)
-          }
+      let overviewData = await user.refetchOverview(dataTypeFilter, lastId)
+      await MainActor.run {
+        isLoadingMore = false
+        guard let overviewData = overviewData else {
+          lastItemId = nil
+          return
         }
-        
-        if let lastItem = overviewData.last {
-          lastItemId = getItemId(for: lastItem)
+        withAnimation {
+          lastActivities?.append(contentsOf: overviewData)
         }
+        lastItemId = overviewData.last.map { getItemId(for: $0) }
       }
     }
   }
@@ -242,12 +255,11 @@ struct UserView: View {
             }
           }
           
-          if lastItemId != nil || loadingOverview {
+          if (loadingOverview && (lastActivities?.isEmpty ?? true)) || isLoadingMore {
             ProgressView()
               .progressViewStyle(.circular)
               .frame(maxWidth: .infinity, minHeight: 100 )
               .id("post-loading")
-              .id(UUID()) // spawns unique spinner, swiftui bug.
           }
         }
         .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
@@ -255,8 +267,33 @@ struct UserView: View {
         .listRowBackground(Color.clear)
         .transition(.opacity)
       }
+      
+      if loadFailed && (lastActivities?.isEmpty ?? true) {
+        VStack(spacing: 12) {
+          Image(systemName: "wifi.exclamationmark")
+            .fontSize(30, .semibold)
+            .foregroundColor(.secondary)
+          Text(user.data == nil ? "Couldn't load this profile" : "Couldn't load activity")
+            .fontSize(18, .bold)
+          Text("Check your connection and try again.")
+            .fontSize(14, .medium)
+            .foregroundColor(.secondary)
+            .multilineTextAlignment(.center)
+          Button("Try Again") {
+            loadFailed = false
+            loadingOverview = true
+            Task { await refresh() }
+          }
+          .buttonStyle(.actionOutlined)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
+        .padding(.horizontal, 24)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+      }
     }
-    .loader(user.data == nil)
+    .loader(user.data == nil && !loadFailed)
     .themedListBG(selectedTheme.lists.bg)
     .scrollContentBackground(.hidden)
     .listStyle(.plain)
@@ -273,6 +310,7 @@ struct UserView: View {
       }
     }
     .onChange(of: dataTypeFilter) { _ in
+      loadFailed = false
       withAnimation {
         lastActivities?.removeAll()
         loadingOverview = true
