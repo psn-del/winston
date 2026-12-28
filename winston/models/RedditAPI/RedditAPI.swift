@@ -505,7 +505,7 @@ enum WebSessionRoutePlanner {
         let candidates: [WebSessionRoute] = switch pattern {
         case "/api/info", "/api/morechildren":
             [primary, .oauthCookie, .wwwDotJSONCookie, .oldCookie]
-        case "/search", "/subreddits/search", "/subreddits/popular", "/r/*/search", "/r/+/search":
+        case "/search", "/subreddits/search", "/subreddits/popular", "/users/search", "/r/*/search", "/r/+/search":
             [primary, .oauthCookie, .oldDotJSONCookie]
         case "/r/all", "/r/all/*":
             [primary, .oauthCookie, .apiCookie, .oldCookie]

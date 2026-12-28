@@ -66,9 +66,15 @@ struct Search: View {
   @State private var resultsUsers: [User] = []
   @State private var resultPosts: [Post] = []
   @State private var loading = false
+  @State private var loadingMore = false
+  @State private var loadMoreFailed = false
   @State private var searchFailed = false
   @State private var searchTask: Task<Void, Never>? = nil
   @State private var activeQuery = ""
+  @State private var subsAfter: String? = nil
+  @State private var usersAfter: String? = nil
+  @State private var postsAfter: String? = nil
+  @State private var searchGeneration = 0
   @State private var showClearHistoryConfirm = false
   @State var searchQuery = Debouncer("", delay: 0.25)
   @Namespace private var searchTypeNS
@@ -84,7 +90,7 @@ struct Search: View {
   
   init(router: Router) {
     self._router = .init(initialValue: router)
-    let savedType = SearchType(rawValue: Defaults[.lastSearchType]) ?? .subreddit
+    let savedType = SearchType(rawValue: Defaults[.lastSearchType]) ?? .post
     self._searchType = .init(initialValue: savedType)
   }
   
@@ -132,29 +138,47 @@ struct Search: View {
     recentSearches = Array(updated.prefix(8))
   }
   
+  private var currentAfter: String? {
+    switch searchType {
+    case .subreddit: return subsAfter
+    case .user: return usersAfter
+    case .post: return postsAfter
+    }
+  }
+  
+  private func terms(_ needle: String) -> [String] {
+    needle.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+  }
+  
   private func subredditScore(_ sub: Subreddit, needle: String) -> Int {
     guard let data = sub.data else { return 0 }
     let name = (data.display_name ?? sub.id).lowercased()
     let prefixed = (data.display_name_prefixed ?? "").lowercased()
-    if name == needle { return 100 }
-    if name.hasPrefix(needle) { return 90 }
-    if name.contains(needle) { return 80 }
-    if prefixed.contains(needle) { return 70 }
-    if let title = data.title?.lowercased() {
-      if title == needle { return 65 }
-      if title.hasPrefix(needle) { return 60 }
-      if title.contains(needle) { return 55 }
-    }
+    let title = (data.title ?? "").lowercased()
     let description = "\(data.public_description) \(data.description ?? "")".lowercased()
-    if description.contains(needle) { return 30 }
-    return 0
+    if name == needle { return 120 }
+    if name.hasPrefix(needle) { return 105 }
+    if name.contains(needle) { return 95 }
+    if prefixed.contains(needle) { return 85 }
+    if title == needle { return 80 }
+    if title.hasPrefix(needle) { return 75 }
+    if title.contains(needle) { return 70 }
+    if description.contains(needle) { return 55 }
+    let words = terms(needle)
+    guard !words.isEmpty else { return 0 }
+    let allFields = "\(name) \(prefixed) \(title) \(description)"
+    guard words.allSatisfy({ allFields.contains($0) }) else { return 0 }
+    let nameHits = words.filter { name.contains($0) || prefixed.contains($0) }.count
+    return 40 + nameHits * 10
   }
   
   private func userScore(_ user: User, needle: String) -> Int {
     guard let name = user.data?.name.lowercased() else { return 0 }
-    if name == needle { return 100 }
-    if name.hasPrefix(needle) { return 90 }
-    if name.contains(needle) { return 80 }
+    if name == needle { return 120 }
+    if name.hasPrefix(needle) { return 105 }
+    if name.contains(needle) { return 90 }
+    let words = terms(needle)
+    if !words.isEmpty, words.allSatisfy({ name.contains($0) }) { return 55 }
     return 0
   }
   
@@ -164,14 +188,19 @@ struct Search: View {
     let sub = data.subreddit.lowercased()
     let prefixed = data.subreddit_name_prefixed.lowercased()
     let body = (data.selftext ?? "").lowercased()
-    if title == needle { return 100 }
-    if title.hasPrefix(needle) { return 95 }
+    if title == needle { return 120 }
+    if title.hasPrefix(needle) { return 110 }
+    if title.contains(needle) { return 95 }
     if sub == needle { return 90 }
-    if title.contains(needle) { return 85 }
-    if sub.contains(needle) { return 75 }
-    if prefixed.contains(needle) { return 74 }
-    if body.contains(needle) { return 40 }
-    return 0
+    if sub.contains(needle) || prefixed.contains(needle) { return 80 }
+    if body.contains(needle) { return 65 }
+    let words = terms(needle)
+    guard !words.isEmpty else { return 0 }
+    let allText = "\(title) \(body) \(sub) \(prefixed)"
+    guard words.allSatisfy({ allText.contains($0) }) else { return 0 }
+    let contentHits = words.filter { title.contains($0) || body.contains($0) }.count
+    let subHits = words.filter { sub.contains($0) || prefixed.contains($0) }.count
+    return 35 + contentHits * 8 + subHits * 6
   }
   
   private func bestMatches<T>(_ items: [T], needle: String, score: (T, String) -> Int) -> [T] {
@@ -197,6 +226,7 @@ struct Search: View {
   }
   
   func fetch() {
+    searchGeneration += 1
     let query = searchQuery.value.trimmingCharacters(in: .whitespacesAndNewlines)
     let needle = SubredditBlocker.phrase(query)
     let type = searchType
@@ -206,7 +236,12 @@ struct Search: View {
       activeQuery = ""
       withAnimation {
         loading = false
+        loadingMore = false
+        loadMoreFailed = false
         searchFailed = false
+        subsAfter = nil
+        usersAfter = nil
+        postsAfter = nil
         resultsSubs = []
         resultsUsers = []
         resultPosts = []
@@ -216,7 +251,12 @@ struct Search: View {
     activeQuery = query
     withAnimation {
       loading = true
+      loadingMore = false
+      loadMoreFailed = false
       searchFailed = false
+      subsAfter = nil
+      usersAfter = nil
+      postsAfter = nil
       resultsSubs = []
       resultsUsers = []
       resultPosts = []
@@ -225,8 +265,8 @@ struct Search: View {
     case .subreddit:
       searchTask = Task(priority: .background) {
         let canonical = SubredditBlocker.canonicalName(query)
-        let found = await RedditAPI.shared.searchSubreddits(query)
-        var subs = found?.map({ Subreddit(data: $0) }) ?? []
+        let found = await RedditAPI.shared.searchSubredditsPage(query)
+        var subs = found?.communities.map({ Subreddit(data: $0) }) ?? []
         if SubredditBlocker.isValidSubredditName(canonical),
            !subs.contains(where: { SubredditBlocker.namesMatch($0.data?.display_name ?? $0.id, canonical) }),
            let direct = (await RedditAPI.shared.fetchSub(canonical))?.data {
@@ -250,29 +290,33 @@ struct Search: View {
           guard !Task.isCancelled else { return }
           withAnimation {
             resultsSubs = rankedSubs
+            subsAfter = found?.after
             loading = false
           }
         }
       }
     case .user:
       searchTask = Task(priority: .background) {
-        guard let users = await RedditAPI.shared.searchUsers(query)?.map({ User(data: $0) }) else {
+        guard let found = await RedditAPI.shared.searchUsersPage(query) else {
           await finishFailure()
           return
         }
         if Task.isCancelled { return }
+        let users = found.users.map({ User(data: $0) })
         let rankedUsers = bestMatches(users, needle: needle, score: userScore)
         await MainActor.run {
           guard !Task.isCancelled else { return }
           withAnimation {
             resultsUsers = rankedUsers
+            usersAfter = found.after
             loading = false
           }
         }
       }
     case .post:
       searchTask = Task(priority: .background) {
-        guard let dummyAllSub = dummyAllSub, let result = await dummyAllSub.fetchPosts(sort: sort, searchText: query, limit: 100), let newPosts = result.0 else {
+        let allSub = dummyAllSub ?? Subreddit(id: "all")
+        guard let result = await allSub.fetchPosts(sort: sort, after: nil, searchText: query, limit: 100), let newPosts = result.0 else {
           await finishFailure()
           return
         }
@@ -290,7 +334,116 @@ struct Search: View {
           guard !Task.isCancelled else { return }
           withAnimation {
             resultPosts = rankedPosts
+            postsAfter = result.1
             loading = false
+          }
+        }
+      }
+    }
+  }
+  
+  private func rowAppeared(_ index: Int, count: Int) {
+    guard index >= count - 3, !loadingMore, !loadMoreFailed, currentAfter != nil else { return }
+    loadMore()
+  }
+  
+  private func loadMore() {
+    let query = activeQuery
+    guard !query.isEmpty, activeQuery == trimmedQuery, !loading, !loadingMore, !loadMoreFailed, !searchFailed else { return }
+    guard let after = currentAfter, !after.isEmpty else { return }
+    let needle = SubredditBlocker.phrase(query)
+    let type = searchType
+    let sort = subredditFeedDefSettings.preferredSearchSort
+    let generation = searchGeneration
+    loadingMore = true
+    loadMoreFailed = false
+    switch type {
+    case .subreddit:
+      Task(priority: .background) {
+        guard let found = await RedditAPI.shared.searchSubredditsPage(query, after: after) else {
+          await MainActor.run {
+            if searchGeneration == generation {
+              loadingMore = false
+              loadMoreFailed = true
+            }
+          }
+          return
+        }
+        if Task.isCancelled { return }
+        let subs = found.communities.map({ Subreddit(data: $0) })
+        let filtered = await SubredditBlocker.shared.filter(subs.map { .subreddit($0) })
+        let visibleSubs = filtered.compactMap { entity -> Subreddit? in
+          if case .subreddit(let sub) = entity {
+            return sub
+          }
+          return nil
+        }
+        let ranked = bestMatches(visibleSubs, needle: needle, score: subredditScore)
+        await MainActor.run {
+          guard activeQuery == query, searchType == .subreddit, searchGeneration == generation else { return }
+          let existing = Set(resultsSubs.map { $0.id })
+          let newOnes = ranked.filter { !existing.contains($0.id) }
+          withAnimation {
+            resultsSubs.append(contentsOf: newOnes)
+            subsAfter = found.after == after ? nil : found.after
+            loadingMore = false
+          }
+        }
+      }
+    case .user:
+      Task(priority: .background) {
+        guard let found = await RedditAPI.shared.searchUsersPage(query, after: after) else {
+          await MainActor.run {
+            if searchGeneration == generation {
+              loadingMore = false
+              loadMoreFailed = true
+            }
+          }
+          return
+        }
+        if Task.isCancelled { return }
+        let users = found.users.map({ User(data: $0) })
+        let ranked = bestMatches(users, needle: needle, score: userScore)
+        await MainActor.run {
+          guard activeQuery == query, searchType == .user, searchGeneration == generation else { return }
+          let existing = Set(resultsUsers.map { $0.id })
+          let newOnes = ranked.filter { !existing.contains($0.id) }
+          withAnimation {
+            resultsUsers.append(contentsOf: newOnes)
+            usersAfter = found.after == after ? nil : found.after
+            loadingMore = false
+          }
+        }
+      }
+    case .post:
+      Task(priority: .background) {
+        let allSub = dummyAllSub ?? Subreddit(id: "all")
+        guard let result = await allSub.fetchPosts(sort: sort, after: after, searchText: query, limit: 100), let newPosts = result.0 else {
+          await MainActor.run {
+            if searchGeneration == generation {
+              loadingMore = false
+              loadMoreFailed = true
+            }
+          }
+          return
+        }
+        if Task.isCancelled { return }
+        let filteredEntities = await SubredditBlocker.shared.filter(newPosts)
+        let actualNewPosts = filteredEntities.compactMap { entity -> Post? in
+          if case .post(let post) = entity {
+            return post
+          }
+          return nil
+        }
+        let ranked = bestMatches(actualNewPosts, needle: needle, score: postScore)
+        await MainActor.run {
+          guard activeQuery == query, searchType == .post, searchGeneration == generation else { return }
+          let existing = Set(resultPosts.map { $0.id })
+          let newOnes = ranked.filter { !existing.contains($0.id) }
+          withAnimation {
+            resultPosts.append(contentsOf: newOnes)
+            postsAfter = result.1 == after ? nil : result.1
+            loadingMore = false
           }
         }
       }
@@ -501,24 +654,31 @@ struct Search: View {
       Section {
         switch searchType {
         case .subreddit:
-          ForEach(resultsSubs) { sub in
+          ForEach(Array(resultsSubs.enumerated()), id: \.element.id) { index, sub in
             SubredditLink(sub: sub)
+              .onAppear {
+                rowAppeared(index, count: resultsSubs.count)
+              }
           }
         case .user:
-          ForEach(resultsUsers) { user in
+          ForEach(Array(resultsUsers.enumerated()), id: \.element.id) { index, user in
             UserLink(user: user)
+              .onAppear {
+                rowAppeared(index, count: resultsUsers.count)
+              }
           }
         case .post:
-          if let dummyAllSub = dummyAllSub {
-            ForEach(resultPosts) { post in
-              if let winstonData = post.winstonData {
-                PostLink(id: post.id, theme: theme.postLinks, showSub: true, compactPerSubreddit: nil, contentWidth: contentWidth, defSettings: postLinkDefSettings)
-                  .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                  .animation(.default, value: resultPosts)
-                  .environment(\.contextPost, post)
-                  .environment(\.contextSubreddit, dummyAllSub)
-                  .environment(\.contextPostWinstonData, winstonData)
-              }
+          ForEach(Array(resultPosts.enumerated()), id: \.element.id) { index, post in
+            if let winstonData = post.winstonData {
+              PostLink(id: post.id, theme: theme.postLinks, showSub: true, compactPerSubreddit: nil, contentWidth: contentWidth, defSettings: postLinkDefSettings)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .animation(.default, value: resultPosts)
+                .environment(\.contextPost, post)
+                .environment(\.contextSubreddit, dummyAllSub ?? Subreddit(id: "all"))
+                .environment(\.contextPostWinstonData, winstonData)
+                .onAppear {
+                  rowAppeared(index, count: resultPosts.count)
+                }
             }
           }
         }
@@ -533,6 +693,29 @@ struct Search: View {
           }
         }
         .textCase(nil)
+      }
+      
+      if loadingMore || loadMoreFailed {
+        Section {
+          if loadingMore {
+            HStack {
+              Spacer()
+              ProgressView()
+              Spacer()
+            }
+            .padding(.vertical, 10)
+          } else {
+            Button("Couldn't load more. Try again") {
+              loadMoreFailed = false
+              loadMore()
+            }
+            .fontSize(15, .medium)
+            .foregroundColor(Color.accentColor)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .buttonStyle(.plain)
+          }
+        }
       }
     }
   }

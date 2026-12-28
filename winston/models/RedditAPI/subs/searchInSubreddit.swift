@@ -68,6 +68,7 @@ extension RedditAPI {
       case sort
       case time = "t"
       case limit
+      case rawJSON = "raw_json"
     }
     
     func encode(to encoder: Encoder) throws {
@@ -90,6 +91,7 @@ extension RedditAPI {
       try container.encode(sort, forKey: .sort)
       try container.encode(time, forKey: .time)
       try container.encode(limit, forKey: .limit)
+      try container.encode(1, forKey: .rawJSON)
     }
   }
   

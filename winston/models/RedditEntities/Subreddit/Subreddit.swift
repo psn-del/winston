@@ -513,7 +513,7 @@ final class SubredditBlocker {
         let subName = data.display_name ?? sub.id
         if Self.isExactlyFiltered(subName) { continue }
         if Self.matchesSubreddit(data, keywords) { continue }
-        if keywords.isEmpty {
+        if keywords.isEmpty || !data.public_description.isEmpty || !(data.description ?? "").isEmpty {
           staged.append((entity, nil))
         } else {
           let canonical = Self.canonicalName(subName)

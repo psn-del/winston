@@ -60,7 +60,7 @@ extension Defaults.Keys {
   static let filteredSubreddits = Key<[String]>("filteredSubreddits", default: [])
   static let filteredSubredditKeywords = Key<[String]>("filteredSubredditKeywords", default: [])
   static let recentSearches = Key<[String]>("recentSearches", default: [])
-  static let lastSearchType = Key<String>("lastSearchType", default: "Subreddit")
+  static let lastSearchType = Key<String>("lastSearchType-v2", default: "Post")
   static let postsInBox = Key<[PostInBox]>("postsInBox-v2", default: [])
   static let likedButNotSubbed = Key<[Subreddit]>("likedButNotSubbed", default: [])
   /* </Heavy Defaults are kept separated, these should be in CoreData or something> */

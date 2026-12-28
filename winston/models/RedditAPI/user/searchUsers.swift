@@ -10,11 +10,16 @@ import Alamofire
 
 extension RedditAPI {
   func searchUsers(_ query: String) async -> [UserData]? {
-    let params = SearchUserPayload(q: query)
-    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/users/search", method: .get, params: params, paramsLocation: .queryString, decodable: Listing<Either<UserData, BannedUser>>.self)  {
+    await searchUsersPage(query)?.users
+  }
+  
+  func searchUsersPage(_ query: String, after: String? = nil) async -> (users: [UserData], after: String?)? {
+    let params = SearchUserPayload(q: query, after: after ?? "")
+    switch await self.doRequest("\(RedditAPI.redditApiURLBase)/users/search.json", method: .get, params: params, paramsLocation: .queryString, decodable: Listing<Either<UserData, BannedUser>>.self, webSessionAuth: .cookie())  {
     case .success(let data):
+      guard let listing = data.data else { return nil }
       var result: [UserData] = []
-      data.data?.children?.forEach({ x in
+      listing.children?.forEach({ x in
         switch x.data {
         case .first(let el):
           result.append(el)
@@ -24,7 +29,7 @@ extension RedditAPI {
           break
         }
       })
-      return result
+      return (result, listing.after)
     case .failure(let error):
       print(error)
       return nil
@@ -42,10 +47,16 @@ extension RedditAPI {
     var limit = 100
     var show = "all"
     var q: String
+    var after = ""
     var search_query_id = UUID().uuidString
     var typeahead_active = false
     var sr_detail = true
     var sort = "relevance"
     var raw_json = 1
+    
+    init(q: String, after: String) {
+      self.q = q
+      self.after = after
+    }
   }
 }
