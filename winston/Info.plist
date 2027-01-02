@@ -50,6 +50,10 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Winston saves downloaded videos to your photo library.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>NSAllowsArbitraryLoadsInWebContent</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

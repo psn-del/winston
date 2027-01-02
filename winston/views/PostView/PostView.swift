@@ -204,6 +204,15 @@ private struct Toolbar: ToolbarContent {
     
     ToolbarItem(id: "postview-sortandsub", placement: .navigationBarTrailing) {
       HStack {
+        if let downloadRequest = post.mediaDownloadRequest() {
+          Button {
+            MediaDownloadManager.shared.open(downloadRequest)
+          } label: {
+            Image(systemName: "arrow.down.circle")
+              .foregroundColor(Color.accentColor)
+              .fontSize(17, .bold)
+          }
+        }
         Menu {
           if !hideElements {
             ForEach(CommentSortOption.allCases) { opt in

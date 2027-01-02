@@ -92,6 +92,13 @@ struct PreviewLinkContentRaw: View, Equatable {
     .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? nil : PreviewLinkContent.height, maxHeight: compact ? nil : PreviewLinkContent.height)
     .background(compact ? nil : RR(16, Color.primary.opacity(0.1)))
     .contextMenu {
+      if MediaSourceDetector.isSupported(url) {
+        Button {
+          MediaDownloadManager.shared.open(MediaDownloadRequest(url: url, title: title))
+        } label: {
+          Label("Download video or audio…", systemImage: "arrow.down.circle")
+        }
+      }
       Button {
         UIPasteboard.general.string = url.absoluteString
       } label: {

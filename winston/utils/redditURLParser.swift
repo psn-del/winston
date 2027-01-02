@@ -30,7 +30,7 @@ func parseRedditURL(_ rawUrlString: String) -> RedditURLType {
     switch pathComponents[0] {
     case "r":
       let subredditName = pathComponents[1]
-      if pathComponents.count > 2 && pathComponents[2] == "comments" {
+      if pathComponents.count > 3 && pathComponents[2] == "comments" {
         let postId = pathComponents[3]
         if pathComponents.count >= 6 {
           let commentId = pathComponents[5]

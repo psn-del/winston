@@ -60,6 +60,7 @@ struct VideoPlayerPost: View, Equatable {
   var maxMediaHeightScreenPercentage: CGFloat
   @State private var firstFullscreen = false
   @State private var fullscreen = false
+  @State private var observerTokens: [NSObjectProtocol] = []
   @Default(.VideoDefSettings) private var videoDefSettings
   @Environment(\.scenePhase) private var scenePhase
   
@@ -87,8 +88,10 @@ struct VideoPlayerPost: View, Equatable {
     let maxHeight: CGFloat = (maxMediaHeightScreenPercentage / 100) * (.screenH)
     let sourceWidth = size.width
     let sourceHeight = size.height
-    let propHeight = (contentWidth * sourceHeight) / sourceWidth
-    let finalHeight = maxMediaHeightScreenPercentage != 110 ? Double(min(maxHeight, propHeight)) : Double(propHeight)
+    let defaultRatioHeight: CGFloat = contentWidth * 9 / 16
+    let propHeight: CGFloat = (sourceWidth > 0 && sourceHeight > 0) ? (contentWidth * sourceHeight) / sourceWidth : defaultRatioHeight
+    let clampedHeight: CGFloat = propHeight.isFinite && propHeight > 0 ? propHeight : defaultRatioHeight
+    let finalHeight = maxMediaHeightScreenPercentage != 110 ? Double(min(maxHeight, clampedHeight)) : Double(clampedHeight)
     
     if let sharedVideo = sharedVideo {
 			let hasAudio = sharedVideo.player.currentItem?.tracks.contains(where: {$0.assetTrack?.mediaType == AVMediaType.audio})
@@ -203,54 +206,27 @@ struct VideoPlayerPost: View, Equatable {
   }
   
   func addObserver() {
-    if let sharedVideo = sharedVideo {
-      NotificationCenter.default.addObserver(
-        forName: .AVPlayerItemDidPlayToEndTime,
-        object: sharedVideo.player.currentItem,
-        queue: nil) { notif in
-          Task(priority: .background) {
-            sharedVideo.player.seek(to: .zero)
-            sharedVideo.player.play()
-          }
-        }
-      
-      NotificationCenter.default.addObserver(
-        forName: .AVPlayerItemFailedToPlayToEndTime,
-        object: sharedVideo.player.currentItem,
-        queue: nil) { notif in
-          Task(priority: .background) {
-            resetVideo?(sharedVideo)
-          }
-        }
-      
-      NotificationCenter.default.addObserver(
-        forName: .AVPlayerItemPlaybackStalled,
-        object: sharedVideo.player.currentItem,
-        queue: nil) { notif in
-          Task(priority: .background) {
-            resetVideo?(sharedVideo)
-          }
-        }
-    }
+    guard let sharedVideo = sharedVideo else { return }
+    removeObserver()
+    let item = sharedVideo.player.currentItem
+    let reset = resetVideo
+    var tokens: [NSObjectProtocol] = []
+    tokens.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in
+      sharedVideo.player.seek(to: .zero)
+      sharedVideo.player.play()
+    })
+    tokens.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { _ in
+      reset?(sharedVideo)
+    })
+    tokens.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { _ in
+      reset?(sharedVideo)
+    })
+    observerTokens = tokens
   }
   
   func removeObserver() {
-    if let sharedVideo = sharedVideo {
-      NotificationCenter.default.removeObserver(
-        self,
-        name: .AVPlayerItemDidPlayToEndTime,
-        object: sharedVideo.player.currentItem)
-      
-      NotificationCenter.default.removeObserver(
-        self,
-        name: .AVPlayerItemFailedToPlayToEndTime,
-        object: sharedVideo.player.currentItem)
-      
-      NotificationCenter.default.removeObserver(
-        self,
-        name: .AVPlayerItemPlaybackStalled,
-        object: sharedVideo.player.currentItem)
-    }
+    observerTokens.forEach { NotificationCenter.default.removeObserver($0) }
+    observerTokens.removeAll()
   }
 }
 
@@ -343,6 +319,13 @@ struct AVPlayerRepresentable: UIViewRepresentable {
     }
   }
 
+  static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+    coordinator.controller?.willMove(toParent: nil)
+    coordinator.controller?.view.removeFromSuperview()
+    coordinator.controller?.removeFromParent()
+    coordinator.controller = nil
+  }
+
   func makeCoordinator() -> Coordinator {
     Coordinator()
   }
@@ -357,6 +340,7 @@ class NiceAVPlayer: AVPlayerViewController, AVPlayerViewControllerDelegate {
   var autoPlayVideos: Bool
   var ida = UUID().uuidString
   var gone = true
+  private var loopObserverTokens: [NSObjectProtocol] = []
   @Default(.VideoDefSettings) private var videoDefSettings
   override open var prefersStatusBarHidden: Bool {
     return true
@@ -379,14 +363,16 @@ class NiceAVPlayer: AVPlayerViewController, AVPlayerViewControllerDelegate {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     if videoDefSettings.loop, let player = self.player {
-      NotificationCenter.default.addObserver(
-        forName: .AVPlayerItemDidPlayToEndTime,
-        object: player.currentItem,
-        queue: nil) { [weak self] notif in
-          guard let _ = self else { return }
+      loopObserverTokens.forEach { NotificationCenter.default.removeObserver($0) }
+      loopObserverTokens.removeAll()
+      if let item = player.currentItem {
+        let token = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+          guard self != nil else { return }
           player.seek(to: .zero)
           player.play()
         }
+        loopObserverTokens.append(token)
+      }
     }
     if autoPlayVideos && gone {
       self.player?.play()
@@ -396,12 +382,8 @@ class NiceAVPlayer: AVPlayerViewController, AVPlayerViewControllerDelegate {
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    if let player = self.player {
-      NotificationCenter.default.removeObserver(
-        self,
-        name: .AVPlayerItemDidPlayToEndTime,
-        object: player.currentItem)
-    }
+    loopObserverTokens.forEach { NotificationCenter.default.removeObserver($0) }
+    loopObserverTokens.removeAll()
     if !showsPlaybackControls {
       player?.pause()
       gone = true

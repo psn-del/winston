@@ -75,6 +75,14 @@ extension View {
       .contextMenu(menuItems: {
         PostLinkContext(post: post)
         
+        if let downloadRequest = post.mediaDownloadRequest() {
+          Button {
+            MediaDownloadManager.shared.open(downloadRequest)
+          } label: {
+            Label("Download video or audio…", systemImage: "arrow.down.circle")
+          }
+        }
+        
         if let permalink = post.data?.permalink, let permaURL = URL(string: "https://reddit.com\(permalink.escape.urlEncoded)") {
           ShareLink(item: permaURL) { Label("Share", systemImage: "square.and.arrow.up") }
         }

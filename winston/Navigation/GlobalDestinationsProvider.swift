@@ -17,6 +17,7 @@ struct GlobalDestinationsProvider<C: View>: View {
   var body: some View {
     content()
       .replyModalPresenter()
+      .mediaDownloaderSheet()
       .sheet(item: $nav.presentingSheet) { data in
         GeometryReader { geo in
           Group {

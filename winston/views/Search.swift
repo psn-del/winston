@@ -816,6 +816,10 @@ struct KeywordPopupsMenu: View {
       Button("Feed for a word or phrase", systemImage: "text.magnifyingglass") {
         activeSheet = .feed
       }
+      Divider()
+      Button("Download video or audio…", systemImage: "arrow.down.circle") {
+        MediaDownloadManager.shared.openEmpty()
+      }
     } label: {
       Image(systemName: "text.magnifyingglass")
         .foregroundColor(Color.accentColor)

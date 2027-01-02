@@ -191,7 +191,7 @@ func mediaExtractor(compact: Bool, contentWidth: Double = .screenW, _ data: Post
     switch pathComponents[0] {
     case "r":
       let subredditName = pathComponents[1]
-      if pathComponents.count > 2 && pathComponents[2] == "comments" {
+      if pathComponents.count > 3 && pathComponents[2] == "comments" {
         let postId = pathComponents[3]
         if pathComponents.count >= 6 {
           let commentId = pathComponents[5]
@@ -238,9 +238,9 @@ func mediaExtractor(compact: Bool, contentWidth: Double = .screenW, _ data: Post
 private func extractYoutubeIdFromOEmbed(_ text: String) -> String? {
   let pattern = "(?<=www\\.youtube\\.com/embed/)[^?]*"
   let regex = try? NSRegularExpression(pattern: pattern)
-  return regex?.firstMatch(in: text, options: [], range: NSRange(location: 0, length: text.count)).map {
-    String(text[Range($0.range, in: text)!])
-  }
+  let nsRange = NSRange(location: 0, length: text.utf16.count)
+  guard let match = regex?.firstMatch(in: text, options: [], range: nsRange), let range = Range(match.range, in: text) else { return nil }
+  return String(text[range])
 }
 
 struct StreamableAPIParams: Codable {}
