@@ -697,9 +697,9 @@ final class MediaResolver {
 
   private func buildInstagramMedia(html: String, sourceURL: URL, code: String) -> ResolvedMedia? {
     let patterns = [
-      #"\\?"video_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
-      #"\\?"playable_url_quality_hd\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
-      #"\\?"playable_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
+      #"\\?"video_url\\?"\s*:\s*\\?"((?:\\+/|[^"\\])+)\\?""#,
+      #"\\?"playable_url_quality_hd\\?"\s*:\s*\\?"((?:\\+/|[^"\\])+)\\?""#,
+      #"\\?"playable_url\\?"\s*:\s*\\?"((?:\\+/|[^"\\])+)\\?""#,
       "<meta[^>]+property=\"og:video\"[^>]+content=\"([^\"]+)\"",
       "<meta[^>]+content=\"([^\"]+)\"[^>]+property=\"og:video\"",
       "<meta[^>]+property=\"og:video:secure_url\"[^>]+content=\"([^\"]+)\""
@@ -753,10 +753,10 @@ final class MediaResolver {
     let (data, _) = try await MediaHTTP.data(for: embedURL, headers: ["Accept": "text/html,application/xhtml+xml", "User-Agent": MediaHTTP.desktopUserAgent, "Referer": "https://www.facebook.com/"])
     guard let html = String(data: data, encoding: .utf8), !html.isEmpty else { throw MediaDownloadError.noMediaFound }
     let patterns = [
-      #"\\?"browser_native_hd_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
-      #"\\?"browser_native_sd_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
-      #"\\?"playable_url_quality_hd\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
-      #"\\?"playable_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
+      #"\\?"browser_native_hd_url\\?"\s*:\s*\\?"((?:\\+/|[^"\\])+)\\?""#,
+      #"\\?"browser_native_sd_url\\?"\s*:\s*\\?"((?:\\+/|[^"\\])+)\\?""#,
+      #"\\?"playable_url_quality_hd\\?"\s*:\s*\\?"((?:\\+/|[^"\\])+)\\?""#,
+      #"\\?"playable_url\\?"\s*:\s*\\?"((?:\\+/|[^"\\])+)\\?""#,
       "<meta[^>]+property=\"og:video\"[^>]+content=\"([^\"]+)\"",
       "<meta[^>]+property=\"og:video:secure_url\"[^>]+content=\"([^\"]+)\""
     ]
