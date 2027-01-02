@@ -648,6 +648,11 @@ struct MediaDownloaderSheet: View {
     }
   }
 
+  private func checkLink() {
+    linkFocused = false
+    manager.resolveLink(linkText)
+  }
+
   private var linkSection: some View {
     Section {
       HStack(spacing: 8) {

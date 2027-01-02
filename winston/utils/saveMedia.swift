@@ -697,9 +697,9 @@ final class MediaResolver {
 
   private func buildInstagramMedia(html: String, sourceURL: URL, code: String) -> ResolvedMedia? {
     let patterns = [
-      "\"video_url\":\"([^\"]+)\"",
-      "\"playable_url_quality_hd\":\"([^\"]+)\"",
-      "\"playable_url\":\"([^\"]+)\"",
+      #"\\?"video_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
+      #"\\?"playable_url_quality_hd\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
+      #"\\?"playable_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
       "<meta[^>]+property=\"og:video\"[^>]+content=\"([^\"]+)\"",
       "<meta[^>]+content=\"([^\"]+)\"[^>]+property=\"og:video\"",
       "<meta[^>]+property=\"og:video:secure_url\"[^>]+content=\"([^\"]+)\""
@@ -707,7 +707,7 @@ final class MediaResolver {
     var videoURL: URL?
     for pattern in patterns {
       if let match = mediaRegexFirstMatch(pattern, in: html) {
-        let decoded = mediaDecodeJSONEscapes(mediaDecodeHTMLEntities(match))
+        let decoded = mediaDecodeJSONEscapes(mediaDecodeHTMLEntities(match)).trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: decoded), (url.scheme ?? "").hasPrefix("http") {
           videoURL = url
           break
@@ -716,14 +716,13 @@ final class MediaResolver {
     }
     guard let videoURL else { return nil }
     var authorHandle: String?
-    if let username = mediaRegexFirstMatch("\"username\":\"([^\"]+)\"", in: html) {
-      authorHandle = "@\(mediaDecodeJSONEscapes(username))"
-    } else if let owner = mediaRegexFirstMatch("\"owner\":\\{[^}]*\"username\":\"([^\"]+)\"", in: html) {
-      authorHandle = "@\(mediaDecodeJSONEscapes(owner))"
+    if let username = mediaRegexFirstMatch(#"\\?"username\\?"\s*:\s*\\?"([A-Za-z0-9._]+)"#, in: html) {
+      authorHandle = "@\(username)"
     }
     let ogTitle = mediaRegexFirstMatch("<meta[^>]+property=\"og:title\"[^>]+content=\"([^\"]+)\"", in: html).map { mediaDecodeHTMLEntities($0) }
-    let videoCandidate = MediaCandidate(kind: .video, parts: [MediaPart(url: videoURL)], fileExtension: "mp4", qualityLabel: "No watermark")
-    let audioCandidate = MediaCandidate(kind: .audio, parts: [MediaPart(url: videoURL)], fileExtension: "m4a", qualityLabel: "Original audio", requiresAudioExtraction: true)
+    let headers = ["Referer": "https://www.instagram.com/"]
+    let videoCandidate = MediaCandidate(kind: .video, parts: [MediaPart(url: videoURL, headers: headers)], fileExtension: "mp4", qualityLabel: "No watermark")
+    let audioCandidate = MediaCandidate(kind: .audio, parts: [MediaPart(url: videoURL, headers: headers)], fileExtension: "m4a", qualityLabel: "Original audio", requiresAudioExtraction: true)
     return ResolvedMedia(
       title: mediaCleanTitle(ogTitle, fallback: authorHandle.map { "Instagram reel \($0)" } ?? "Instagram video"),
       author: authorHandle,
@@ -754,17 +753,17 @@ final class MediaResolver {
     let (data, _) = try await MediaHTTP.data(for: embedURL, headers: ["Accept": "text/html,application/xhtml+xml", "User-Agent": MediaHTTP.desktopUserAgent, "Referer": "https://www.facebook.com/"])
     guard let html = String(data: data, encoding: .utf8), !html.isEmpty else { throw MediaDownloadError.noMediaFound }
     let patterns = [
-      "\"browser_native_hd_url\":\"([^\"]+)\"",
-      "\"browser_native_sd_url\":\"([^\"]+)\"",
-      "\"playable_url_quality_hd\":\"([^\"]+)\"",
-      "\"playable_url\":\"([^\"]+)\"",
+      #"\\?"browser_native_hd_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
+      #"\\?"browser_native_sd_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
+      #"\\?"playable_url_quality_hd\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
+      #"\\?"playable_url\\?"\s*:\s*\\?"((?:\\.|[^"\\])+)\\?""#,
       "<meta[^>]+property=\"og:video\"[^>]+content=\"([^\"]+)\"",
       "<meta[^>]+property=\"og:video:secure_url\"[^>]+content=\"([^\"]+)\""
     ]
     var videoURL: URL?
     for pattern in patterns {
       if let match = mediaRegexFirstMatch(pattern, in: html) {
-        let decoded = mediaDecodeJSONEscapes(mediaDecodeHTMLEntities(match))
+        let decoded = mediaDecodeJSONEscapes(mediaDecodeHTMLEntities(match)).trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: decoded), (url.scheme ?? "").hasPrefix("http") {
           videoURL = url
           break
@@ -773,8 +772,9 @@ final class MediaResolver {
     }
     guard let videoURL else { throw MediaDownloadError.noMediaFound }
     let titleMatch = mediaRegexFirstMatch("<title>([^<]+)</title>", in: html).map { mediaDecodeHTMLEntities($0) }
-    let videoCandidate = MediaCandidate(kind: .video, parts: [MediaPart(url: videoURL)], fileExtension: "mp4", qualityLabel: "No watermark")
-    let audioCandidate = MediaCandidate(kind: .audio, parts: [MediaPart(url: videoURL)], fileExtension: "m4a", qualityLabel: "Original audio", requiresAudioExtraction: true)
+    let headers = ["Referer": "https://www.facebook.com/"]
+    let videoCandidate = MediaCandidate(kind: .video, parts: [MediaPart(url: videoURL, headers: headers)], fileExtension: "mp4", qualityLabel: "No watermark")
+    let audioCandidate = MediaCandidate(kind: .audio, parts: [MediaPart(url: videoURL, headers: headers)], fileExtension: "m4a", qualityLabel: "Original audio", requiresAudioExtraction: true)
     return ResolvedMedia(
       title: mediaCleanTitle(titleMatch, fallback: "Facebook video"),
       author: nil,
@@ -1071,12 +1071,14 @@ private func mediaRegexAttribute(_ name: String, in text: String) -> String? {
 
 private func mediaDecodeJSONEscapes(_ raw: String) -> String {
   var value = raw
-    .replacingOccurrences(of: "\\/", with: "/")
-    .replacingOccurrences(of: "\\\"", with: "\"")
-    .replacingOccurrences(of: "\\u0025", with: "%")
-    .replacingOccurrences(of: "\\u0026", with: "&")
-    .replacingOccurrences(of: "\\u003D", with: "=")
-    .replacingOccurrences(of: "\\u003d", with: "=")
+  for _ in 0..<4 {
+    let before = value
+    value = value
+      .replacingOccurrences(of: "\\/", with: "/")
+      .replacingOccurrences(of: "\\\"", with: "\"")
+      .replacingOccurrences(of: "\\\\u", with: "\\u")
+    if value == before { break }
+  }
   if let regex = try? NSRegularExpression(pattern: "\\\\u([0-9a-fA-F]{4})") {
     let ns = value as NSString
     let matches = regex.matches(in: value, range: NSRange(location: 0, length: ns.length)).reversed()
