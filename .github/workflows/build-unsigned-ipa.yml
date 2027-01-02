@@ -52,7 +52,7 @@ jobs:
           mkdir -p build/ipa/Payload
           ditto "$APP_PATH" "build/ipa/Payload/$(basename "$APP_PATH")"
           cd build/ipa
-          zip -qry Winston-unsigned.ipa Payload
+          zip -9 -q -r -y Winston-unsigned.ipa Payload
           ls -lh Winston-unsigned.ipa
 
       - name: Publish unsigned IPA
