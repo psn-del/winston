@@ -9,6 +9,7 @@ import SwiftUI
 import LinkPresentation
 import Photos
 import Observation
+import QuickLook
 
 struct ShareSheet: UIViewControllerRepresentable {
   var items: [Any]
@@ -603,6 +604,7 @@ struct MediaDownloaderSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var linkText: String = ""
   @State private var didLoadRequest = false
+  @State private var previewURL: URL?
   @FocusState private var linkFocused: Bool
 
   var body: some View {
@@ -645,6 +647,7 @@ struct MediaDownloaderSheet: View {
       .onChange(of: manager.request?.id) { _, _ in
         linkText = manager.request?.url?.absoluteString ?? ""
       }
+      .quickLookPreview($previewURL)
     }
   }
 
@@ -889,17 +892,25 @@ struct MediaDownloaderSheet: View {
     Section("Saved files") {
       ForEach(manager.history) { file in
         HStack(spacing: 10) {
-          Image(systemName: file.isVideo ? "film" : "music.note")
-            .foregroundStyle(.secondary)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(file.name)
-              .font(.subheadline)
-              .lineLimit(1)
-            Text("\(mediaFormatBytes(file.size)) · Files › Downloads")
-              .font(.caption)
-              .foregroundStyle(.secondary)
+          Button {
+            previewURL = file.url
+          } label: {
+            HStack(spacing: 10) {
+              Image(systemName: file.isVideo ? "film" : "music.note")
+                .foregroundStyle(.secondary)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(file.name)
+                  .font(.subheadline)
+                  .lineLimit(1)
+                Text("\(mediaFormatBytes(file.size)) · Files › Downloads")
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+              Spacer()
+            }
+            .contentShape(Rectangle())
           }
-          Spacer()
+          .buttonStyle(.plain)
           ShareLink(item: file.url) {
             Image(systemName: "square.and.arrow.up")
           }
